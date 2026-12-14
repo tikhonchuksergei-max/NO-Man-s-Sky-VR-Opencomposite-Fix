@@ -14,7 +14,7 @@ permissions:
 jobs:
   build:
     runs-on: windows-2022
-    timeout-minutes: 30
+    timeout-minutes: 45
 
     steps:
       - name: Checkout source
@@ -24,6 +24,42 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+
+      - name: Install Vulkan SDK
+        shell: pwsh
+        run: |
+          choco install vulkan-sdk --yes --no-progress
+          if ($LASTEXITCODE -ne 0) {
+            throw "Vulkan SDK installation failed"
+          }
+
+      - name: Prepare Vulkan dependencies
+        shell: pwsh
+        run: |
+          $sdk = Get-ChildItem "C:\VulkanSDK" -Directory |
+            Sort-Object Name -Descending |
+            Select-Object -First 1
+
+          if (-not $sdk) {
+            throw "Vulkan SDK not found"
+          }
+
+          $dest = "OpenComposite-NMS/libs/vulkan"
+
+          New-Item -ItemType Directory -Force -Path $dest
+
+          Copy-Item "$($sdk.FullName)/Include" $dest -Recurse -Force
+          Copy-Item "$($sdk.FullName)/Lib" $dest -Recurse -Force
+
+          if (-not (Test-Path "$dest/Include/vulkan/vulkan_core.h")) {
+            throw "Vulkan headers not found"
+          }
+
+          if (-not (Test-Path "$dest/Lib/vulkan-1.lib")) {
+            throw "Vulkan library not found"
+          }
+
+          Write-Host "Vulkan SDK ready: $($sdk.FullName)"
 
       - name: Configure CMake
         shell: pwsh
