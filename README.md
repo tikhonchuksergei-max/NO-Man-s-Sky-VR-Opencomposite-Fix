@@ -32,9 +32,49 @@ The DLL is a replacement runtime library, not a standalone installer. No control
 
 ## Testing and compatibility
 
-The two fixes were tested together on the Steam version of No Man's Sky with Pimax Dream Air and Pimax controllers using the Oculus Touch OpenXR interaction profile. The final diagnostic build restored the expected spacewalk controls in practical testing.
+The clean release candidate was tested on the Steam version of No Man's Sky with both configurations below.
 
-Other headsets, controller profiles and game-store versions have not yet been independently verified for this fork. The fixes are not hardcoded to Pimax or Oculus Touch. Feedback from other users is welcome.
+| Headset | OpenXR runtime | Controllers | Status |
+| --- | --- | --- | --- |
+| Pimax Dream Air | Pimax OpenXR | Pimax controllers | Tested & working |
+| Meta Quest 3 | Virtual Desktop (VDXR) | Touch Plus | Tested & working |
+
+Both configurations used the Oculus Touch OpenXR interaction profile. Other headsets, controller profiles and game-store versions have not yet been verified for this fork. The fixes are not hardcoded to Pimax or Oculus Touch.
+
+## Troubleshooting
+
+### Pimax Dream Air
+
+1. Open Pimax Play.
+2. Set Pimax OpenXR as the active OpenXR runtime.
+3. Ensure the headset and controllers are connected and tracking.
+4. Launch No Man's Sky VR.
+
+### Meta Quest 3 — Virtual Desktop
+
+1. Open Virtual Desktop Streamer on your PC.
+2. Navigate to **Options → OpenXR Runtime**.
+3. Select **VDXR** explicitly instead of Automatic or SteamVR.
+4. Connect your headset through Virtual Desktop.
+5. Launch No Man's Sky VR.
+
+SteamVR is not required for either tested configuration.
+
+### Switching between headsets
+
+Always verify the active OpenXR runtime before launching the game. Switching between Virtual Desktop and Pimax Play may change the active runtime.
+
+### XR_ERROR_FORM_FACTOR_UNAVAILABLE
+
+If the game fails to launch with this error in `opencomposite.log`, check that the correct runtime is selected and the headset is connected and ready. Close the game completely before switching runtimes.
+
+To check the registered active OpenXR runtime on Windows:
+
+```cmd
+reg query "HKLM\SOFTWARE\Khronos\OpenXR\1" /v ActiveRuntime
+```
+
+An incorrect runtime can prevent initialization. Reinstalling the DLL or modifying controller bindings is not necessary to resolve an incorrect runtime selection.
 
 ## Build from source
 
