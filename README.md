@@ -1,70 +1,64 @@
-# No Man's Sky VR Controller Tool
+# No Man's Sky VR — OpenComposite Input Fix
 
-Experimental controller-remapping and OpenComposite input configuration tool
-for No Man's Sky VR.
+A modified OpenComposite runtime for No Man's Sky VR that restores D-pad emulation and correct controller action handling when playing through OpenXR instead of SteamVR.
 
-This repository contains the complete source for the optional controller tool
-and the related modified OpenComposite runtime source. The downloadable release
-on GitHub contains only the controller tool. It is published so users and
-moderators can inspect the project, reproduce the build and contribute fixes.
+This fork focuses on runtime input fixes, not controller remapping. The original controller editor remains in the source tree but is not required to use the fixes.
 
-## Repository layout
+## What is fixed
 
-- `ControllerTool/` - C#/.NET 9 Windows Forms application.
-- `OpenComposite-NMS/` - modified OpenComposite source used to build the
-  per-game `openvr_api.dll`.
-- `BUILDING.md` - detailed instructions for reproducing the controller tool.
-- `SECURITY.md` - summary of the application's local file access and security
-  boundaries.
+- D-pad inputs no longer depend on pointing at wrist menus or other UI elements.
+- Galactic map filters, inventory navigation and teleportation D-pad inputs work again.
+- Original spacewalk controls are restored: the left stick translates normally; holding the right stick click (R3) switches horizontal left-stick movement to rotation.
+- Original game bindings are preserved. No custom R3 chord or modified binding JSON is required.
 
-No No Man's Sky game files, copied controller-binding files, logs or compiled
-release binaries are stored in this repository.
+### Technical details
 
-## Features
+Both fixes are in `OpenComposite-NMS/OpenOVR/Reimpl/BaseInput.cpp`:
 
-- Action-centred No Man's Sky VR controller remapping.
-- Simplified common contexts and optional advanced technical contexts.
-- Right-handed and left-handed layout filtering.
-- Right-stick sensitivity and independent stick dead-zone configuration.
-- Automatic original-binding backups.
-- Automatic Steam library detection and persistent storage of a manually
-  selected game folder.
-- Independent experimental left/right capacitive-thumbrest triple-tap gestures
-  for recentering the VR view.
+1. **D-pad action-set isolation:** parent actions are keyed by their owning action set as well as the input path and controller profile, preventing unrelated contexts from sharing the same parent.
+2. **Digital action availability:** inactive D-pad parents and inactive click/touch sources are skipped. Valid digital action availability and change information are preserved when combining sources. Previously, an inactive D-pad parent could overwrite the availability of a bound but released button, including the spacewalk `run` action.
 
-## Security design
+## Download and installation
 
-The controller tool does not download files, contact remote services, inject
-code into another process, modify game memory, install runtimes or replace game
-DLLs. It only reads and writes local No Man's Sky controller/configuration files
-selected by the user.
+1. Download the appropriate x64 `openvr_api.dll` from [Releases](https://github.com/tikhonchuksergei-max/NO-Man-s-Sky-VR-Opencomposite-Fix/releases). Extract the archive if necessary.
+2. Close No Man's Sky.
+3. Back up your existing `openvr_api.dll` in the game's `Binaries` directory.
+4. Replace it with the downloaded DLL.
+5. Ensure your headset's OpenXR runtime is configured and launch the game in VR.
 
-The release is an unsigned, self-contained, single-file .NET application. The
-source and build steps are provided here for independent review.
+If upgrading an existing OpenComposite installation, retain your working configuration and original game bindings. To revert, restore the backed-up DLL.
 
-## Build
+The DLL is a replacement runtime library, not a standalone installer. No controller editor is needed.
 
-See [BUILDING.md](BUILDING.md) for the required software, exact commands,
-expected outputs and packaging steps.
+## Testing and compatibility
 
-## Testing status
+The two fixes were tested together on the Steam version of No Man's Sky with Pimax Dream Air and Pimax controllers using the Oculus Touch OpenXR interaction profile. The final diagnostic build restored the expected spacewalk controls in practical testing.
 
-The project is experimental. It has primarily been tested with the Steam
-version of No Man's Sky, a Quest 3S and Virtual Desktop/VDXR. Other headsets,
-controller families and game-store releases may require additional work.
+Other headsets, controller profiles and game-store versions have not yet been independently verified for this fork. The fixes are not hardcoded to Pimax or Oculus Touch. Feedback from other users is welcome.
 
-## AI disclosure
+## Build from source
 
-This project was developed through iterative in-game testing with substantial
-assistance from OpenAI's ChatGPT/Codex. AI assistance was used to inspect code,
-implement changes, diagnose logs, prepare builds and write documentation. The
-project author directed the work and tested the public features on the hardware
-available to them.
+The [Build OpenComposite workflow](.github/workflows/build-opencomposite.yml) builds the x64 runtime on Windows using Visual Studio 2022, CMake, Python 3.11 and the Vulkan SDK. It prepares the Vulkan headers and libraries under `OpenComposite-NMS/libs/vulkan`.
 
-## License and credits
+After preparing those dependencies, run:
 
-The modified OpenComposite runtime and controller tool source are distributed
-under GPL-3.0. Third-party components retain the license notices contained in
-their respective directories.
+```powershell
+cmake -S OpenComposite-NMS -B build/opencomposite -G "Visual Studio 17 2022" -A x64
+cmake --build build/opencomposite --config Release --target OCOVR --parallel
+```
 
-OpenComposite upstream: https://gitlab.com/znixian/OpenOVR
+The workflow copies `build/opencomposite/bin/Release/vrclient_x64.dll` to `dist/openvr_api.dll` and uploads it as the `OpenComposite-NMS-x64` artifact.
+
+## Reporting issues
+
+Please include your headset, controllers, OpenXR runtime, game version, DLL version, steps to reproduce and relevant excerpts from `opencomposite.log`. Remove personal information from logs before sharing.
+
+## Credits and license
+
+- Original No Man's Sky VR fork: [j0ta4p3265-droid/no-mans-sky-vr-controller-tool](https://github.com/j0ta4p3265-droid/no-mans-sky-vr-controller-tool).
+- OpenComposite upstream: [OpenOVR](https://gitlab.com/znixian/OpenOVR).
+- This fork's input fixes were developed through iterative hardware testing and source/log analysis with assistance from OpenAI's ChatGPT.
+
+The modified runtime and inherited controller tool are distributed under GPL-3.0. Third-party components retain their respective license notices.
+
+This is an unofficial community project and is not affiliated with Hello Games, Valve or Pimax.
