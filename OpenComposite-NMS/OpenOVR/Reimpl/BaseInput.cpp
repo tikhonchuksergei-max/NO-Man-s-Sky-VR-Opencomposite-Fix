@@ -987,17 +987,21 @@ void BaseInput::LoadDpadAction(const InteractionProfile& profile, const std::str
 	info.subactionPaths = allSubactionPaths.data();
 	info.countSubactionPaths = allSubactionPaths.size();
 
-	auto parent_iter = DpadBindingInfo::parents.find(parentName);
+	// Scope the cache to the owning action set. OpenXR action names only
+	// need to be unique within their action set; keep the XR names unchanged.
+	const std::string parentKey = action->set->fullName + ":" + parentName;
+	auto parent_iter = DpadBindingInfo::parents.find(parentKey);
 	if (parent_iter == DpadBindingInfo::parents.end()) {
 		// create mapping
-		DpadBindingInfo::parents.insert({ parentName, DpadBindingInfo::ParentActions{} });
-		parent_iter = DpadBindingInfo::parents.find(parentName);
+		DpadBindingInfo::parents.insert({ parentKey, DpadBindingInfo::ParentActions{} });
+		parent_iter = DpadBindingInfo::parents.find(parentKey);
 
 		// create action for getting parent data (i.e. trackpad location)
 		strcpy_arr(info.actionName, parentName.c_str());
 		info.actionType = XR_ACTION_TYPE_VECTOR2F_INPUT;
 		strcpy_arr(info.localizedActionName, parentName.c_str()); // TODO localization
 		OOVR_FAILED_XR_ABORT(xrCreateAction(action->set->xr, &info, &parent_iter->second.vectorAction));
+		OOVR_LOGF("NMS_DPAD_SET_FIX_V1 parent=%s", parentKey.c_str());
 
 		// add parent to bindings
 		XrPath suggested_path;
@@ -1038,7 +1042,7 @@ void BaseInput::LoadDpadAction(const InteractionProfile& profile, const std::str
 	}
 
 	// add dpad parent to action
-	action->dpadBindings.push_back({ parentName, dpad_info });
+	action->dpadBindings.push_back({ parentKey, dpad_info });
 }
 
 void BaseInput::CreateLegacyActions()
