@@ -3,6 +3,7 @@
 //
 
 #include "DrvOpenXR.h"
+#include "../OpenOVR/NmsGaze.h"
 
 #include "../OpenOVR/Misc/Config.h"
 #include "../OpenOVR/Misc/android_api.h"
@@ -185,6 +186,9 @@ IBackend* DrvOpenXR::CreateOpenXRBackend()
 
 	if (availableExtensions.count(XR_EXT_HAND_TRACKING_EXTENSION_NAME))
 		extensions.push_back(XR_EXT_HAND_TRACKING_EXTENSION_NAME);
+	NmsGaze::enabled = availableExtensions.count(XR_EXT_EYE_GAZE_INTERACTION_EXTENSION_NAME) != 0;
+	if (NmsGaze::enabled)
+		extensions.push_back(XR_EXT_EYE_GAZE_INTERACTION_EXTENSION_NAME);
 
 	if (availableExtensions.contains(XR_EXT_HP_MIXED_REALITY_CONTROLLER_EXTENSION_NAME))
 		extensions.push_back(XR_EXT_HP_MIXED_REALITY_CONTROLLER_EXTENSION_NAME);
@@ -237,6 +241,7 @@ IBackend* DrvOpenXR::CreateOpenXRBackend()
 	xr_ext = new XrExt(apiFlags, extensions);
 
 	CreateSystemID();
+	NmsGaze::probe(xr_instance, xr_system);
 
 	// List off the views and store them locally for easy access
 	uint32_t viewCount = 0;
@@ -336,6 +341,8 @@ void DrvOpenXR::ShutdownSession()
 	}
 
 	OOVR_FAILED_XR_ABORT(xrDestroySession(xr_session.get()));
+	NmsGaze::space = XR_NULL_HANDLE;
+	NmsGaze::publish({});
 	xr_session.reset();
 
 	CreateSystemID();
