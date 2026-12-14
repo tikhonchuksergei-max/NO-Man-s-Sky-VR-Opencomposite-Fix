@@ -20,6 +20,8 @@
 #include <json/json.h>
 #include <locale>
 #include <map>
+#include <mutex>
+#include <sstream>
 #include <math.h>
 #include <optional>
 #include <set>
@@ -33,6 +35,32 @@
 #include "BaseRenderModels.h"
 
 using namespace vr;
+
+// Diagnostic only: deduplicate per action, hand and restriction.
+static bool NmsInputDiagTarget(const std::string& name)
+{
+	return name == "/actions/onfootcontrols/in/run"
+	    || name == "/actions/onfootcontrols/in/move"
+	    || name == "/actions/onfootcontrols/in/roll_left"
+	    || name == "/actions/onfootcontrols/in/roll_right";
+}
+
+static void NmsInputDiag(const std::string& key, const std::string& value, unsigned long long serial)
+{
+	static std::mutex mutex;
+	static std::map<std::string, std::string> previous;
+	std::lock_guard<std::mutex> lock(mutex);
+	auto it = previous.find(key);
+	if (it != previous.end() && it->second == value)
+		return;
+	previous[key] = value;
+	OOVR_LOGF("NMS_INPUT_DIAG_V1 sync=%llu %s %s", serial, key.c_str(), value.c_str());
+}
+
+static int NmsInputDiagAxis(float value)
+{
+	return static_cast<int>(std::round(value * 10.0f));
+}
 
 static int NmsRecenterPart(const std::string& actionName)
 {
@@ -1221,6 +1249,22 @@ EVRInputError BaseInput::UpdateActionState(VR_ARRAY_COUNT(unSetCount) VRActiveAc
 	OOVR_FAILED_XR_ABORT(xrSyncActions(xr_session.get(), &syncInfo));
 	syncSerial++;
 
+	{
+		std::ostringstream sets;
+		for (uint32_t i = 0; i < unSetCount; ++i) {
+			sets << cast_ASH(pSets[i].ulActionSet)->fullName << ":priority=" << pSets[i].nPriority
+			     << ":device=" << pSets[i].ulRestrictedToDevice << " ";
+		}
+		NmsInputDiag("sets", sets.str(), syncSerial);
+		XrActionStateGetInfo info{ XR_TYPE_ACTION_STATE_GET_INFO };
+		info.action = legacyControllers[ITrackedDevice::HAND_RIGHT].stickBtn;
+		XrActionStateBoolean raw{ XR_TYPE_ACTION_STATE_BOOLEAN };
+		const XrResult result = xrGetActionStateBoolean(xr_session.get(), &info, &raw);
+		std::ostringstream out;
+		out << "result=" << result << " active=" << raw.isActive << " state=" << raw.currentState;
+		NmsInputDiag("legacy_R3", out.str(), syncSerial);
+	}
+
 	return VRInputError_None;
 }
 
@@ -1363,6 +1407,13 @@ XrResult BaseInput::getBooleanOrDpadData(Action& action, const XrActionStateGetI
 			state->changedSinceLastSync = XR_FALSE;
 		}
 		state->isActive = parent_state.isActive;
+		if (NmsInputDiagTarget(action.fullName)) {
+			std::ostringstream out;
+			out << "parentActive=" << parent_state.isActive << " x10=" << NmsInputDiagAxis(parent_state.currentState.x)
+			    << " y10=" << NmsInputDiagAxis(parent_state.currentState.y) << " gate=" << active
+			    << " bounds=" << within_bounds << " state=" << state->currentState;
+			NmsInputDiag(action.fullName + " dpad " + parent_name + " subpath=" + std::to_string(getInfo->subactionPath), out.str(), syncSerial);
+		}
 	}
 	return XR_SUCCESS;
 }
@@ -1401,6 +1452,11 @@ EVRInputError BaseInput::GetDigitalActionData(VRActionHandle_t action, InputDigi
 		getInfo.subactionPath = subactionPath;
 		XrActionStateBoolean state = { XR_TYPE_ACTION_STATE_BOOLEAN };
 		OOVR_FAILED_XR_ABORT(getBooleanOrDpadData(*act, &getInfo, &state));
+		if (NmsInputDiagTarget(act->fullName)) {
+			std::ostringstream out;
+			out << "active=" << state.isActive << " state=" << state.currentState << " changed=" << state.changedSinceLastSync;
+			NmsInputDiag(act->fullName + " xr hand=" + allSubactionPathNames[i] + " restrict=" + std::to_string(ulRestrictToDevice), out.str(), syncSerial);
+		}
 
 		if (recenterPart != 0 && i < 2 && thumbrestEnabled[i] && usesThumbrest[i]) {
 				UpdateThumbrestTripleTap(
@@ -1457,6 +1513,12 @@ EVRInputError BaseInput::GetDigitalActionData(VRActionHandle_t action, InputDigi
 		pActionData->bChanged = false;
 	}
 
+	if (NmsInputDiagTarget(act->fullName)) {
+		std::ostringstream out;
+		out << "active=" << pActionData->bActive << " state=" << pActionData->bState
+		    << " changed=" << pActionData->bChanged << " origin=" << pActionData->activeOrigin;
+		NmsInputDiag(act->fullName + " digital restrict=" + std::to_string(ulRestrictToDevice), out.str(), syncSerial);
+	}
 	return VRInputError_None;
 }
 
@@ -1618,6 +1680,12 @@ EVRInputError BaseInput::GetAnalogActionData(VRActionHandle_t action, InputAnalo
 		pActionData->deltaX = pActionData->deltaY = pActionData->deltaZ = 0.0f;
 	}
 
+	if (NmsInputDiagTarget(act->fullName)) {
+		std::ostringstream out;
+		out << "active=" << pActionData->bActive << " x10=" << NmsInputDiagAxis(pActionData->x)
+		    << " y10=" << NmsInputDiagAxis(pActionData->y) << " origin=" << pActionData->activeOrigin;
+		NmsInputDiag(act->fullName + " analog restrict=" + std::to_string(ulRestrictToDevice), out.str(), syncSerial);
+	}
 	return VRInputError_None;
 }
 
