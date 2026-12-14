@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "../NmsTrace.h"
 #define BASE_IMPL
 #include "BaseCompositor.h"
 #include "BaseInput.h"
@@ -362,6 +363,7 @@ bool BaseSystem::IsTrackedDeviceConnected(vr::TrackedDeviceIndex_t deviceIndex)
 
 bool BaseSystem::GetBoolTrackedDeviceProperty(vr::TrackedDeviceIndex_t unDeviceIndex, ETrackedDeviceProperty prop, ETrackedPropertyError* pErrorL)
 {
+	NmsTrace("property Bool", (std::to_string(unDeviceIndex) + "/" + std::to_string(static_cast<unsigned>(prop))).c_str());
 	PropertyPrinter p(prop, unDeviceIndex, "bool");
 	ITrackedDevice* dev = BackendManager::Instance().GetDevice(unDeviceIndex);
 
@@ -378,6 +380,7 @@ bool BaseSystem::GetBoolTrackedDeviceProperty(vr::TrackedDeviceIndex_t unDeviceI
 
 float BaseSystem::GetFloatTrackedDeviceProperty(vr::TrackedDeviceIndex_t unDeviceIndex, ETrackedDeviceProperty prop, ETrackedPropertyError* pErrorL)
 {
+	NmsTrace("property Float", (std::to_string(unDeviceIndex) + "/" + std::to_string(static_cast<unsigned>(prop))).c_str());
 	PropertyPrinter p(prop, unDeviceIndex, "float");
 	ITrackedDevice* dev = BackendManager::Instance().GetDevice(unDeviceIndex);
 
@@ -394,6 +397,7 @@ float BaseSystem::GetFloatTrackedDeviceProperty(vr::TrackedDeviceIndex_t unDevic
 
 int32_t BaseSystem::GetInt32TrackedDeviceProperty(vr::TrackedDeviceIndex_t unDeviceIndex, ETrackedDeviceProperty prop, ETrackedPropertyError* pErrorL)
 {
+	NmsTrace("property Int32", (std::to_string(unDeviceIndex) + "/" + std::to_string(static_cast<unsigned>(prop))).c_str());
 	PropertyPrinter p(prop, unDeviceIndex, "int32_t");
 	ITrackedDevice* dev = BackendManager::Instance().GetDevice(unDeviceIndex);
 
@@ -410,6 +414,7 @@ int32_t BaseSystem::GetInt32TrackedDeviceProperty(vr::TrackedDeviceIndex_t unDev
 
 uint64_t BaseSystem::GetUint64TrackedDeviceProperty(vr::TrackedDeviceIndex_t unDeviceIndex, ETrackedDeviceProperty prop, ETrackedPropertyError* pErrorL)
 {
+	NmsTrace("property Uint64", (std::to_string(unDeviceIndex) + "/" + std::to_string(static_cast<unsigned>(prop))).c_str());
 	PropertyPrinter p(prop, unDeviceIndex, "uint64_t");
 	ITrackedDevice* dev = BackendManager::Instance().GetDevice(unDeviceIndex);
 
@@ -426,6 +431,7 @@ uint64_t BaseSystem::GetUint64TrackedDeviceProperty(vr::TrackedDeviceIndex_t unD
 
 HmdMatrix34_t BaseSystem::GetMatrix34TrackedDeviceProperty(vr::TrackedDeviceIndex_t unDeviceIndex, ETrackedDeviceProperty prop, ETrackedPropertyError* pErrorL)
 {
+	NmsTrace("property Matrix34", (std::to_string(unDeviceIndex) + "/" + std::to_string(static_cast<unsigned>(prop))).c_str());
 	PropertyPrinter p(prop, unDeviceIndex, "HmdMatrix34_t");
 	ITrackedDevice* dev = BackendManager::Instance().GetDevice(unDeviceIndex);
 
@@ -442,6 +448,7 @@ HmdMatrix34_t BaseSystem::GetMatrix34TrackedDeviceProperty(vr::TrackedDeviceInde
 
 uint32_t BaseSystem::GetArrayTrackedDeviceProperty(vr::TrackedDeviceIndex_t unDeviceIndex, ETrackedDeviceProperty prop, PropertyTypeTag_t propType, void* pBuffer, uint32_t unBufferSize, ETrackedPropertyError* pError)
 {
+	NmsTrace("property Array", (std::to_string(unDeviceIndex) + "/" + std::to_string(static_cast<unsigned>(prop))).c_str());
 	PropertyPrinter p(prop, unDeviceIndex, "array");
 	ITrackedDevice* dev = BackendManager::Instance().GetDevice(unDeviceIndex);
 
@@ -475,6 +482,7 @@ uint32_t BaseSystem::GetArrayTrackedDeviceProperty(vr::TrackedDeviceIndex_t unDe
 uint32_t BaseSystem::GetStringTrackedDeviceProperty(vr::TrackedDeviceIndex_t unDeviceIndex, ETrackedDeviceProperty prop,
     VR_OUT_STRING() char* value, uint32_t bufferSize, ETrackedPropertyError* pErrorL)
 {
+	NmsTrace("property String", (std::to_string(unDeviceIndex) + "/" + std::to_string(static_cast<unsigned>(prop))).c_str());
 	PropertyPrinter p(prop, unDeviceIndex, "string");
 	ITrackedDevice* dev = BackendManager::Instance().GetDevice(unDeviceIndex);
 

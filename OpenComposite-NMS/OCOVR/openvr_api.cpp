@@ -1,5 +1,6 @@
 // dllmain.cpp : Defines the entry point for the DLL application.
 #include "stdafx.h"
+#include "../OpenOVR/NmsTrace.h"
 
 #include "plat.h"
 
@@ -51,6 +52,7 @@ static std::map<std::string, correct_layout_unique> interfaces;
 
 VR_INTERFACE void* VR_CALLTYPE VR_GetGenericInterface(const char* interfaceVersion, EVRInitError* error)
 {
+	NmsTrace("interface", interfaceVersion);
 	if (!running) {
 		OOVR_LOGF("[INFO] VR_GetGenericInterface called while OOVR not running, setting error=NotInitialized, for interfaceVersion=%s", interfaceVersion);
 		*error = VRInitError_Init_NotInitialized;
@@ -221,6 +223,7 @@ VR_INTERFACE uint32_t VR_CALLTYPE VR_InitInternal(EVRInitError* peError, EVRAppl
 
 VR_INTERFACE uint32_t VR_CALLTYPE VR_InitInternal2(EVRInitError* peError, EVRApplicationType eApplicationType, const char* pStartupInfo)
 {
+	OOVR_LOG("[NMS-DFR] diagnostic build 1");
 	BaseClientCore::appType = eApplicationType;
 	*peError = VRInitError_None;
 
@@ -324,6 +327,7 @@ VR_INTERFACE uint32_t VR_CALLTYPE HmdSystemFactory()
 
 VR_INTERFACE bool VR_CALLTYPE VR_IsInterfaceVersionValid(const char* pchInterfaceVersion)
 {
+	NmsTrace("check", pchInterfaceVersion);
 	return true; // Kinda dodgy
 }
 

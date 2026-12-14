@@ -1,4 +1,5 @@
 #include "generated/interfaces/vrtypes.h"
+#include "../NmsTrace.h"
 #include "logging.h"
 #include "openxr/openxr.h"
 #include "stdafx.h"
@@ -1121,6 +1122,7 @@ EVRInputError BaseInput::GetActionSetHandle(const char* pchActionSetName, VRActi
 EVRInputError BaseInput::GetActionHandle(const char* pchActionName, VRActionHandle_t* pHandle)
 {
 	*pHandle = actions.LookupHandle(pchActionName);
+	NmsTrace(cast_AH(*pHandle) ? "action" : "unresolved", pchActionName);
 	if (!cast_AH(*pHandle)) {
 		const std::string requestedName = lowerStr(pchActionName);
 		// NMS still requests these legacy analogue ship actions even though they
@@ -1137,6 +1139,7 @@ EVRInputError BaseInput::GetActionHandle(const char* pchActionName, VRActionHand
 
 EVRInputError BaseInput::GetInputSourceHandle(const char* pchInputSourcePath, VRInputValueHandle_t* pHandle)
 {
+	NmsTrace("source", pchInputSourcePath);
 	// Get the existing InputValueHandle if it already exists, or make a new one otherwise. Applications can
 	// get whatever handles they want, regardless of whether the runtime associates any special meaning with it.
 
@@ -1648,6 +1651,7 @@ EVRInputError BaseInput::GetPoseActionData(VRActionHandle_t action, ETrackingUni
     InputPoseActionData_t* pActionData, uint32_t unActionDataSize, VRInputValueHandle_t ulRestrictToDevice)
 {
 	GET_ACTION_FROM_HANDLE(act, action);
+	NmsTrace("pose", act->fullName.c_str());
 
 	ZeroMemory(pActionData, unActionDataSize);
 	OOVR_FALSE_ABORT(unActionDataSize == sizeof(*pActionData));
