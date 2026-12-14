@@ -1,0 +1,50 @@
+
+name: Build OpenComposite
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'OpenComposite-NMS/**'
+      - '.github/workflows/build-opencomposite.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Configure CMake
+        shell: pwsh
+        run: |
+          cmake -S OpenComposite-NMS -B build/opencomposite -G "Visual Studio 17 2022" -A x64
+
+      - name: Build OpenComposite
+        shell: pwsh
+        run: |
+          cmake --build build/opencomposite --config Release --target OCOVR --parallel
+
+      - name: Prepare DLL
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist
+          Copy-Item build/opencomposite/bin/Release/vrclient_x64.dll dist/openvr_api.dll
+
+      - name: Upload DLL
+        uses: actions/upload-artifact@v4
+        with:
+          name: OpenComposite-NMS-x64
+          path: dist/openvr_api.dll
+          if-no-files-found: error
+          retention-days: 30
