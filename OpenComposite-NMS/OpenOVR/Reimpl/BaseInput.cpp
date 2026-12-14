@@ -1303,6 +1303,12 @@ XrResult BaseInput::getBooleanOrDpadData(Action& action, const XrActionStateGetI
 		info2.action = iter->second.vectorAction;
 		OOVR_FAILED_XR_ABORT(xrGetActionStateVector2f(xr_session.get(), &info2, &parent_state));
 
+		// An unbound or inactive parent must not overwrite a valid digital action.
+		if (!parent_state.isActive) {
+			continue;
+		}
+		OOVR_LOG_ONCE("NMS_DPAD_ACTIVE_MERGE_V1");
+
 		// convert to polar coordinates
 		// angle is in radians
 		float radius = sqrt(pow(parent_state.currentState.x, 2) + pow(parent_state.currentState.y, 2));
@@ -1338,31 +1344,31 @@ XrResult BaseInput::getBooleanOrDpadData(Action& action, const XrActionStateGetI
 			XrActionStateBoolean click_state{ XR_TYPE_ACTION_STATE_BOOLEAN };
 			info2.action = iter->second.clickAction;
 			OOVR_FAILED_XR_ABORT(xrGetActionStateBoolean(xr_session.get(), &info2, &click_state));
+			if (!click_state.isActive)
+				continue;
 			active = click_state.currentState;
 		} else if (iter->second.touchAction != XR_NULL_HANDLE) {
 			XrActionStateBoolean touch_state{ XR_TYPE_ACTION_STATE_BOOLEAN };
 			info2.action = iter->second.touchAction;
 			OOVR_FAILED_XR_ABORT(xrGetActionStateBoolean(xr_session.get(), &info2, &touch_state));
+			if (!touch_state.isActive)
+				continue;
 			active = touch_state.currentState;
 		} else {
 			// touch dpad, but our dpad parent doesn't have a touch input
 			active = true;
 		}
 
-		if (active && within_bounds) {
+		const XrBool32 dpadState = (active && within_bounds) ? XR_TRUE : XR_FALSE;
+		// Preserve availability and change information from earlier valid sources.
+		state->isActive = XR_TRUE;
+		if (dpadState == XR_TRUE)
 			state->currentState = XR_TRUE;
-		} else {
-			state->currentState = XR_FALSE;
-		}
-
-		if (state->currentState != dpad_info.lastState) {
+		if (dpadState != dpad_info.lastState) {
 			state->changedSinceLastSync = XR_TRUE;
-			state->lastChangeTime = parent_state.lastChangeTime;
-			dpad_info.lastState = state->currentState;
-		} else {
-			state->changedSinceLastSync = XR_FALSE;
+			state->lastChangeTime = std::max(state->lastChangeTime, parent_state.lastChangeTime);
+			dpad_info.lastState = dpadState;
 		}
-		state->isActive = parent_state.isActive;
 	}
 	return XR_SUCCESS;
 }
