@@ -45,7 +45,7 @@ inline void probe(XrInstance instance, XrSystemId system)
     props.next = &gaze;
     supported = enabled && xrGetSystemProperties(instance, system, &props) == XR_SUCCESS &&
         gaze.supportsEyeGazeInteraction;
-    OOVR_LOGF("[NMS-DFR] v0.2 enabled=%d supported=%d", int(enabled), int(supported.load()));
+    OOVR_LOGF("[NMS-DFR] v1.1.0-rc1 enabled=%d supported=%d", int(enabled), int(supported.load()));
 }
 
 inline bool ok(XrResult result, const char* step)
@@ -75,7 +75,6 @@ inline void bind(XrInstance instance, XrActionSet set)
     binding.action = candidate;
     if (!ok(xrSuggestInteractionProfileBindings(instance, &profile), "binding")) return;
     action = candidate;
-    OOVR_LOG("[NMS-DFR] gaze binding suggested");
 }
 
 inline void attach(XrSession session)
@@ -95,21 +94,23 @@ inline void attach(XrSession session)
 
 inline glm::quat rotation(XrQuaternionf q) { return {q.w,q.x,q.y,q.z}; }
 
+inline bool ready()
+{
+    return space && action;
+}
+
 inline void update(XrSession session, XrSpace view, XrTime time)
 {
-    if (!space || !action) return;
     XrActionStateGetInfo info{XR_TYPE_ACTION_STATE_GET_INFO};
     info.action = action;
     XrActionStatePose state{XR_TYPE_ACTION_STATE_POSE};
     if (xrGetActionStatePose(session, &info, &state) != XR_SUCCESS || !state.isActive) {
-        OOVR_LOG_ONCE("[NMS-DFR] gaze inactive");
         publish({});
         return;
     }
     XrSpaceLocation loc{XR_TYPE_SPACE_LOCATION};
     if (xrLocateSpace(space, view, time, &loc) != XR_SUCCESS ||
         !(loc.locationFlags & XR_SPACE_LOCATION_ORIENTATION_VALID_BIT)) {
-        OOVR_LOG_ONCE("[NMS-DFR] gaze orientation unavailable");
         publish({});
         return;
     }
@@ -117,7 +118,6 @@ inline void update(XrSession session, XrSpace view, XrTime time)
     s.ray = rotation(loc.pose.orientation) * glm::vec3(0,0,-1);
     if (!(s.ray.z < -0.001f)) { publish({}); return; }
     s.timestamp = Clock::now();
-    OOVR_LOG_ONCE("[NMS-DFR] valid gaze orientation");
     XrViewLocateInfo vi{XR_TYPE_VIEW_LOCATE_INFO};
     vi.space = view;
     vi.displayTime = time;
@@ -140,7 +140,6 @@ inline void update(XrSession session, XrSpace view, XrTime time)
             if (!std::isfinite(s.center[i][0]) || !std::isfinite(s.center[i][1])) s.stereo = false;
         }
     }
-    if (s.stereo) { OOVR_LOG_ONCE("[NMS-DFR] stereo centers valid"); }
     publish(s);
 }
 }

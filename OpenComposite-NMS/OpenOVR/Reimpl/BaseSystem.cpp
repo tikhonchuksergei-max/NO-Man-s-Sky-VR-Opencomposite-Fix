@@ -1,5 +1,4 @@
 #include "stdafx.h"
-#include "../NmsTrace.h"
 #include "../NmsGaze.h"
 #define BASE_IMPL
 #include "BaseCompositor.h"
@@ -364,13 +363,10 @@ bool BaseSystem::IsTrackedDeviceConnected(vr::TrackedDeviceIndex_t deviceIndex)
 
 bool BaseSystem::GetBoolTrackedDeviceProperty(vr::TrackedDeviceIndex_t unDeviceIndex, ETrackedDeviceProperty prop, ETrackedPropertyError* pErrorL)
 {
-	NmsTrace("property Bool", (std::to_string(unDeviceIndex) + "/" + std::to_string(static_cast<unsigned>(prop))).c_str());
 	PropertyPrinter p(prop, unDeviceIndex, "bool");
 	if (unDeviceIndex == 0 && static_cast<unsigned>(prop) == 6009u) {
 		if (pErrorL) *pErrorL = TrackedProp_Success;
-		const bool available = NmsGaze::supported.load();
-		NmsTrace("6009", available ? "true" : "false");
-		return available;
+		return NmsGaze::supported.load();
 	}
 	ITrackedDevice* dev = BackendManager::Instance().GetDevice(unDeviceIndex);
 
@@ -387,7 +383,6 @@ bool BaseSystem::GetBoolTrackedDeviceProperty(vr::TrackedDeviceIndex_t unDeviceI
 
 float BaseSystem::GetFloatTrackedDeviceProperty(vr::TrackedDeviceIndex_t unDeviceIndex, ETrackedDeviceProperty prop, ETrackedPropertyError* pErrorL)
 {
-	NmsTrace("property Float", (std::to_string(unDeviceIndex) + "/" + std::to_string(static_cast<unsigned>(prop))).c_str());
 	PropertyPrinter p(prop, unDeviceIndex, "float");
 	ITrackedDevice* dev = BackendManager::Instance().GetDevice(unDeviceIndex);
 
@@ -404,7 +399,6 @@ float BaseSystem::GetFloatTrackedDeviceProperty(vr::TrackedDeviceIndex_t unDevic
 
 int32_t BaseSystem::GetInt32TrackedDeviceProperty(vr::TrackedDeviceIndex_t unDeviceIndex, ETrackedDeviceProperty prop, ETrackedPropertyError* pErrorL)
 {
-	NmsTrace("property Int32", (std::to_string(unDeviceIndex) + "/" + std::to_string(static_cast<unsigned>(prop))).c_str());
 	PropertyPrinter p(prop, unDeviceIndex, "int32_t");
 	ITrackedDevice* dev = BackendManager::Instance().GetDevice(unDeviceIndex);
 
@@ -421,7 +415,6 @@ int32_t BaseSystem::GetInt32TrackedDeviceProperty(vr::TrackedDeviceIndex_t unDev
 
 uint64_t BaseSystem::GetUint64TrackedDeviceProperty(vr::TrackedDeviceIndex_t unDeviceIndex, ETrackedDeviceProperty prop, ETrackedPropertyError* pErrorL)
 {
-	NmsTrace("property Uint64", (std::to_string(unDeviceIndex) + "/" + std::to_string(static_cast<unsigned>(prop))).c_str());
 	PropertyPrinter p(prop, unDeviceIndex, "uint64_t");
 	ITrackedDevice* dev = BackendManager::Instance().GetDevice(unDeviceIndex);
 
@@ -438,7 +431,6 @@ uint64_t BaseSystem::GetUint64TrackedDeviceProperty(vr::TrackedDeviceIndex_t unD
 
 HmdMatrix34_t BaseSystem::GetMatrix34TrackedDeviceProperty(vr::TrackedDeviceIndex_t unDeviceIndex, ETrackedDeviceProperty prop, ETrackedPropertyError* pErrorL)
 {
-	NmsTrace("property Matrix34", (std::to_string(unDeviceIndex) + "/" + std::to_string(static_cast<unsigned>(prop))).c_str());
 	PropertyPrinter p(prop, unDeviceIndex, "HmdMatrix34_t");
 	ITrackedDevice* dev = BackendManager::Instance().GetDevice(unDeviceIndex);
 
@@ -455,7 +447,6 @@ HmdMatrix34_t BaseSystem::GetMatrix34TrackedDeviceProperty(vr::TrackedDeviceInde
 
 uint32_t BaseSystem::GetArrayTrackedDeviceProperty(vr::TrackedDeviceIndex_t unDeviceIndex, ETrackedDeviceProperty prop, PropertyTypeTag_t propType, void* pBuffer, uint32_t unBufferSize, ETrackedPropertyError* pError)
 {
-	NmsTrace("property Array", (std::to_string(unDeviceIndex) + "/" + std::to_string(static_cast<unsigned>(prop))).c_str());
 	PropertyPrinter p(prop, unDeviceIndex, "array");
 	ITrackedDevice* dev = BackendManager::Instance().GetDevice(unDeviceIndex);
 
@@ -489,7 +480,6 @@ uint32_t BaseSystem::GetArrayTrackedDeviceProperty(vr::TrackedDeviceIndex_t unDe
 uint32_t BaseSystem::GetStringTrackedDeviceProperty(vr::TrackedDeviceIndex_t unDeviceIndex, ETrackedDeviceProperty prop,
     VR_OUT_STRING() char* value, uint32_t bufferSize, ETrackedPropertyError* pErrorL)
 {
-	NmsTrace("property String", (std::to_string(unDeviceIndex) + "/" + std::to_string(static_cast<unsigned>(prop))).c_str());
 	PropertyPrinter p(prop, unDeviceIndex, "string");
 	ITrackedDevice* dev = BackendManager::Instance().GetDevice(unDeviceIndex);
 
@@ -707,7 +697,6 @@ HiddenAreaMesh_t BaseSystem::GetHiddenAreaMesh(EVREye eEye, EHiddenAreaMeshType 
 
 bool BaseSystem::GetEyeTrackedFoveationCenter(HmdVector2_t* pNdcLeft, HmdVector2_t* pNdcRight)
 {
-	OOVR_LOG_ONCE("[NMS-DFR] stereo requested");
 	NmsGaze::Sample s;
 	if (!pNdcLeft || !pNdcRight || !NmsGaze::read(s) || !s.stereo) return false;
 	for (int i = 0; i < 2; ++i) {
@@ -720,7 +709,6 @@ bool BaseSystem::GetEyeTrackedFoveationCenter(HmdVector2_t* pNdcLeft, HmdVector2
 
 bool BaseSystem::GetEyeTrackedFoveationCenterForProjection(const HmdMatrix44_t* pProjMat, HmdVector2_t* pNdc)
 {
-	OOVR_LOG_ONCE("[NMS-DFR] projection requested");
 	NmsGaze::Sample s;
 	if (!pProjMat || !pNdc || !NmsGaze::read(s)) return false;
 	auto clip = [&](int row) {

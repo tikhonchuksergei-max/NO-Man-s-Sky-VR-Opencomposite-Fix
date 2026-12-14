@@ -1,8 +1,18 @@
-# No Man's Sky VR — OpenComposite Input Fix
+# No Man's Sky VR — Enhanced OpenComposite
 
-A modified OpenComposite runtime for No Man's Sky VR that restores D-pad emulation and correct controller action handling when playing through OpenXR instead of SteamVR.
+This x64 OpenComposite build restores controller input and lets No Man's Sky use its built-in eye-tracked foveated rendering through OpenXR. It runs without SteamVR and keeps the game's original controller bindings.
 
-This fork focuses on runtime input fixes, not controller remapping. The original controller editor remains in the source tree but is not required to use the fixes.
+## v1.1.0 release candidate
+
+For RC1, download **OpenComposite-NMS-x64** from the [Windows build for this branch](https://github.com/tikhonchuksergei-max/NO-Man-s-Sky-VR-Opencomposite-Fix/actions/workflows/build-opencomposite.yml?query=branch%3Afeature%2Feye-tracking-dfr). The stable v1.0.0 release contains the controller fixes only.
+
+### Eye tracking
+
+Select the headset's OpenXR runtime and calibrate eye tracking. Enable foveated rendering and eye tracking in the game. With your head still, look from side to side and check that the sharp area follows your gaze.
+
+The runtime must expose `XR_EXT_eye_gaze_interaction` and report gaze support for the headset. OpenComposite projects the combined gaze direction into each eye and supplies the centers to the game. No Quad Views layer is required. The game controls the size of the sharp area. Invalid or stale samples are discarded.
+
+On headsets without gaze support, including Quest 3, the eye tracking option should stay unavailable. Controller fixes work independently of gaze. For diagnostics check `%LOCALAPPDATA%\\OpenComposite\\logs\\opencomposite.log` for `[NMS-DFR]`. The log omits gaze coordinates.
 
 ## What is fixed
 
@@ -20,7 +30,7 @@ Both fixes are in `OpenComposite-NMS/OpenOVR/Reimpl/BaseInput.cpp`:
 
 ## Download and installation
 
-1. Download the appropriate x64 `openvr_api.dll` from [Releases](https://github.com/tikhonchuksergei-max/NO-Man-s-Sky-VR-Opencomposite-Fix/releases). Extract the archive if necessary.
+1. For RC1 use the artifact above. For stable builds download the appropriate x64 `openvr_api.dll` from [Releases](https://github.com/tikhonchuksergei-max/NO-Man-s-Sky-VR-Opencomposite-Fix/releases). Extract the archive if necessary.
 2. Close No Man's Sky.
 3. Back up your existing `openvr_api.dll` in the game's `Binaries` directory.
 4. Replace it with the downloaded DLL.
@@ -32,12 +42,12 @@ The DLL is a replacement runtime library, not a standalone installer. No control
 
 ## Testing and compatibility
 
-The clean release candidate was tested on the Steam version of No Man's Sky with both configurations below.
+These results are from earlier builds on Steam. RC1 hardware checks are pending.
 
 | Headset | OpenXR runtime | Controllers | Status |
 | --- | --- | --- | --- |
-| Pimax Dream Air | Pimax OpenXR | Pimax controllers | Tested & working |
-| Meta Quest 3 | Virtual Desktop (VDXR) | Touch Plus | Tested & working |
+| Pimax Dream Air | Pimax OpenXR | Pimax controllers | v0.2 eye tracking and controls verified |
+| Meta Quest 3 | Virtual Desktop (VDXR) | Touch Plus | v1.0.0 controls verified |
 
 Both configurations used the Oculus Touch OpenXR interaction profile. Other headsets, controller profiles and game-store versions have not yet been verified for this fork. The fixes are not hardcoded to Pimax or Oculus Touch.
 

@@ -362,6 +362,8 @@ void DrvOpenXR::FullShutdown()
 
 	if (xr_instance) {
 		OOVR_FAILED_XR_ABORT(xrDestroyInstance(xr_instance));
+		NmsGaze::action = XR_NULL_HANDLE;
+		NmsGaze::supported = false;
 		xr_instance = XR_NULL_HANDLE;
 	}
 
