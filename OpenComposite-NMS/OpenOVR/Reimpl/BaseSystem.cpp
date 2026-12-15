@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "../NmsGaze.h"
 #define BASE_IMPL
 #include "BaseCompositor.h"
 #include "BaseInput.h"
@@ -363,6 +364,10 @@ bool BaseSystem::IsTrackedDeviceConnected(vr::TrackedDeviceIndex_t deviceIndex)
 bool BaseSystem::GetBoolTrackedDeviceProperty(vr::TrackedDeviceIndex_t unDeviceIndex, ETrackedDeviceProperty prop, ETrackedPropertyError* pErrorL)
 {
 	PropertyPrinter p(prop, unDeviceIndex, "bool");
+	if (unDeviceIndex == 0 && static_cast<unsigned>(prop) == 6009u) {
+		if (pErrorL) *pErrorL = TrackedProp_Success;
+		return NmsGaze::supported.load();
+	}
 	ITrackedDevice* dev = BackendManager::Instance().GetDevice(unDeviceIndex);
 
 	if (!dev) {
@@ -692,12 +697,32 @@ HiddenAreaMesh_t BaseSystem::GetHiddenAreaMesh(EVREye eEye, EHiddenAreaMeshType 
 
 bool BaseSystem::GetEyeTrackedFoveationCenter(HmdVector2_t* pNdcLeft, HmdVector2_t* pNdcRight)
 {
-	return false;
+	NmsGaze::Sample s;
+	if (!pNdcLeft || !pNdcRight || !NmsGaze::read(s) || !s.stereo) return false;
+	for (int i = 0; i < 2; ++i) {
+		pNdcLeft->v[i] = s.center[0][i];
+		pNdcRight->v[i] = s.center[1][i];
+	}
+	OOVR_LOG_ONCE("[NMS-DFR] stereo delivered");
+	return true;
 }
 
 bool BaseSystem::GetEyeTrackedFoveationCenterForProjection(const HmdMatrix44_t* pProjMat, HmdVector2_t* pNdc)
 {
-	return false;
+	NmsGaze::Sample s;
+	if (!pProjMat || !pNdc || !NmsGaze::read(s)) return false;
+	auto clip = [&](int row) {
+		const auto& m = pProjMat->m[row];
+		return m[0]*s.ray.x + m[1]*s.ray.y + m[2]*s.ray.z;
+	};
+	float w = clip(3);
+	if (!std::isfinite(w) || std::abs(w) < 1e-6f) return false;
+	float x = clip(0)/w, y = clip(1)/w;
+	if (!std::isfinite(x) || !std::isfinite(y)) return false;
+	pNdc->v[0] = x;
+	pNdc->v[1] = y;
+	OOVR_LOG_ONCE("[NMS-DFR] projection delivered");
+	return true;
 }
 
 bool BaseSystem::GetControllerState(vr::TrackedDeviceIndex_t controllerDeviceIndex, vr::VRControllerState_t* controllerState, uint32_t controllerStateSize)

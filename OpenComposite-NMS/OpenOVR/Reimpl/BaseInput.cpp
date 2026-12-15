@@ -2,6 +2,7 @@
 #include "logging.h"
 #include "openxr/openxr.h"
 #include "stdafx.h"
+#include "../NmsGaze.h"
 #include "Misc/Keyboard/NmsVulkanKeyboard.h"
 #define BASE_IMPL
 #include "BaseInput.h"
@@ -395,6 +396,8 @@ EVRInputError BaseInput::SetActionManifestPath(const char* pchActionManifestPath
 		}
 		OOVR_FAILED_XR_ABORT(xrDestroyActionSet(legacyInputsSet));
 		legacyInputsSet = XR_NULL_HANDLE;
+		NmsGaze::action = XR_NULL_HANDLE;
+		NmsGaze::publish({});
 		actions.Reset();
 		actionSets.Reset();
 		DpadBindingInfo::parents.clear();
@@ -752,6 +755,7 @@ void BaseInput::BindInputsForSession()
 	attachInfo.actionSets = sets.data();
 	attachInfo.countActionSets = sets.size();
 	OOVR_FAILED_XR_ABORT(xrAttachSessionActionSets(xr_session.get(), &attachInfo));
+	NmsGaze::attach(xr_session.get());
 
 	// Setup hand tracking if supported
 	if (xr_gbl->handTrackingProperties.supportsHandTracking) {
@@ -1057,6 +1061,7 @@ void BaseInput::CreateLegacyActions()
 	setInfo.priority = 0;
 
 	OOVR_FAILED_XR_ABORT(xrCreateActionSet(xr_instance, &setInfo, &legacyInputsSet));
+	NmsGaze::bind(xr_instance, legacyInputsSet);
 
 	for (int i = 0; i < 2; i++) {
 		LegacyControllerActions& ctrl = legacyControllers[i];
@@ -1219,6 +1224,8 @@ EVRInputError BaseInput::UpdateActionState(VR_ARRAY_COUNT(unSetCount) VRActiveAc
 	syncInfo.activeActionSets = aas.data();
 	syncInfo.countActiveActionSets = aas.size();
 	OOVR_FAILED_XR_ABORT(xrSyncActions(xr_session.get(), &syncInfo));
+	if (NmsGaze::ready())
+		NmsGaze::update(xr_session.get(), xr_gbl->viewSpace, xr_gbl->GetBestTime());
 	syncSerial++;
 
 	return VRInputError_None;
@@ -1235,6 +1242,8 @@ void BaseInput::InternalUpdate()
 	syncInfo.activeActionSets = &aas;
 	syncInfo.countActiveActionSets = 1;
 	OOVR_FAILED_XR_SOFT_ABORT(xrSyncActions(xr_session.get(), &syncInfo));
+	if (NmsGaze::ready())
+		NmsGaze::update(xr_session.get(), xr_gbl->viewSpace, xr_gbl->GetBestTime());
 	syncSerial++;
 }
 

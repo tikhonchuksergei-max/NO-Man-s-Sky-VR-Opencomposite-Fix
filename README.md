@@ -1,8 +1,22 @@
-# No Man's Sky VR — OpenComposite Input Fix
+# No Man's Sky VR — Enhanced OpenComposite
 
-A modified OpenComposite runtime for No Man's Sky VR that restores D-pad emulation and correct controller action handling when playing through OpenXR instead of SteamVR.
+This x64 OpenComposite build restores controller input and lets No Man's Sky use its built-in eye-tracked foveated rendering through OpenXR. It runs without SteamVR and keeps the game's original controller bindings.
 
-This fork focuses on runtime input fixes, not controller remapping. The original controller editor remains in the source tree but is not required to use the fixes.
+**Eye Tracking, Dynamic Foveated Rendering & Controller Fixes**
+
+## v1.1.0
+
+[Releases](https://github.com/tikhonchuksergei-max/NO-Man-s-Sky-VR-Opencomposite-Fix/releases) · [Tested build](https://github.com/tikhonchuksergei-max/NO-Man-s-Sky-VR-Opencomposite-Fix/actions/runs/49422468224) · [Matching source](https://github.com/tikhonchuksergei-max/NO-Man-s-Sky-VR-Opencomposite-Fix/tree/59526d9dc1f6025b95385c073b46ce75f18327fc)
+
+The Windows x64 DLL is identical to the RC1 binary tested on both headsets. Its diagnostic line still reads `v1.1.0-rc1`. DLL SHA-256 is `904e6c8bb4310d55dad8417fed76e6319f678b74e31d972d1a6c447bcf68c267`.
+
+### Eye tracking
+
+Select the headset's OpenXR runtime and calibrate eye tracking. Enable foveated rendering and eye tracking in the game. With your head still, look from side to side and check that the sharp area follows your gaze.
+
+The runtime must expose `XR_EXT_eye_gaze_interaction` and report gaze support for the headset. OpenComposite projects the combined gaze direction into each eye and supplies the centers to the game. No Quad Views layer is required. The game controls the size of the sharp area. Invalid or stale samples are discarded.
+
+On headsets without gaze support, including Quest 3, the eye tracking option should stay unavailable. Controller fixes work independently of gaze. For diagnostics check `%LOCALAPPDATA%\OpenComposite\logs\opencomposite.log` for `[NMS-DFR]`. The log omits gaze coordinates.
 
 ## What is fixed
 
@@ -32,12 +46,12 @@ The DLL is a replacement runtime library, not a standalone installer. No control
 
 ## Testing and compatibility
 
-The clean release candidate was tested on the Steam version of No Man's Sky with both configurations below.
+Both configurations passed the same Steam build tests for spacewalk rotation, galaxy map filters, inventory navigation and teleportation.
 
 | Headset | OpenXR runtime | Controllers | Status |
 | --- | --- | --- | --- |
-| Pimax Dream Air | Pimax OpenXR | Pimax controllers | Tested & working |
-| Meta Quest 3 | Virtual Desktop (VDXR) | Touch Plus | Tested & working |
+| Pimax Dream Air | Pimax OpenXR | Pimax controllers | Dynamic foveation and controls verified |
+| Meta Quest 3 | Virtual Desktop (VDXR) | Touch Plus | Fixed foveation and controls verified |
 
 Both configurations used the Oculus Touch OpenXR interaction profile. Other headsets, controller profiles and game-store versions have not yet been verified for this fork. The fixes are not hardcoded to Pimax or Oculus Touch.
 
