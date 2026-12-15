@@ -1,0 +1,37 @@
+name: Publish verified v1.1.0
+on:
+  push:
+    branches: [release/publish-1.1.0]
+    paths: ['.github/workflows/publish-verified-110.yml']
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify RC1 and publish the tested DLL
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -eu
+          gh run download 49422468224 -n OpenComposite-NMS-x64
+          echo '904e6c8bb4310d55dad8417fed76e6319f678b74e31d972d1a6c447bcf68c267  openvr_api.dll' | sha256sum -c -
+          for f in LICENSE README.md; do
+            gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GH_REPO/contents/$f?ref=80be2c458305f8a9514c39a4bc469c715803a462" > "$f"
+          done
+          cat > INSTALL.txt <<'END'
+          Eye Tracking, Dynamic Foveated Rendering & Controller Fixes
+          
+          Use No Man's Sky's built-in eye-tracked foveation through OpenXR on supported hardware. Includes the v1.0.0 D-pad, inventory, teleportation, galaxy map and spacewalk fixes. Tested on Steam with Pimax Dream Air through Pimax OpenXR and Quest 3 through VDXR (fixed foveation only).
+          
+          Close the game. Back up Binaries/openvr_api.dll outside the game folder. Extract the archive and copy only openvr_api.dll into Binaries. Select the correct OpenXR runtime and launch in VR. Restore the backup to uninstall.
+          
+          The DLL is the tested RC1 binary. The RC1 label in the log is expected.
+          DLL SHA-256: 904e6c8bb4310d55dad8417fed76e6319f678b74e31d972d1a6c447bcf68c267
+          Corresponding source: https://github.com/tikhonchuksergei-max/NO-Man-s-Sky-VR-Opencomposite-Fix/archive/59526d9dc1f6025b95385c073b46ce75f18327fc.zip
+          GPL-3.0. See README.md for credits, build instructions and troubleshooting.
+          END
+          zip -X Enhanced-OpenComposite-NMS-v1.1.0-x64.zip openvr_api.dll LICENSE README.md INSTALL.txt
+          gh release create v1.1.0 Enhanced-OpenComposite-NMS-v1.1.0-x64.zip --target 80be2c458305f8a9514c39a4bc469c715803a462 --title "No Man's Sky VR — Enhanced OpenComposite v1.1.0" --notes-file INSTALL.txt
