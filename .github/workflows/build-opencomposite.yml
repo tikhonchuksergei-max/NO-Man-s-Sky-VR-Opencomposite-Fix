@@ -80,7 +80,7 @@ jobs:
       - name: Upload DLL
         uses: actions/upload-artifact@v4
         with:
-          name: OpenComposite-NMS-x64
+          name: AS1HD-Test01-x64
           path: dist/openvr_api.dll
           if-no-files-found: error
           retention-days: 30

@@ -40,12 +40,8 @@ inline bool read(Sample& value)
 
 inline void probe(XrInstance instance, XrSystemId system)
 {
-    XrSystemEyeGazeInteractionPropertiesEXT gaze{XR_TYPE_SYSTEM_EYE_GAZE_INTERACTION_PROPERTIES_EXT};
-    XrSystemProperties props{XR_TYPE_SYSTEM_PROPERTIES};
-    props.next = &gaze;
-    supported = enabled && xrGetSystemProperties(instance, system, &props) == XR_SUCCESS &&
-        gaze.supportsEyeGazeInteraction;
-    OOVR_LOGF("[NMS-DFR] v1.1.0-rc1 enabled=%d supported=%d", int(enabled), int(supported.load()));
+    supported = false;
+    OOVR_LOG("[AS1HD Test 01] OpenXR baseline, gaze disabled");
 }
 
 inline bool ok(XrResult result, const char* step)

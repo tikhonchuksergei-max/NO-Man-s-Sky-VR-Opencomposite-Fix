@@ -35,14 +35,8 @@
 
 using namespace vr;
 
-static int NmsRecenterPart(const std::string& actionName)
+static int NmsRecenterPart(const std::string& /* disabled for AS1HD */)
 {
-	for (int part = 1; part <= 2; ++part) {
-		const std::string suffix = "/in/vr_recentre" + std::to_string(part);
-		if (actionName.size() >= suffix.size()
-		    && actionName.compare(actionName.size() - suffix.size(), suffix.size(), suffix) == 0)
-			return part;
-	}
 	return 0;
 }
 
@@ -755,7 +749,6 @@ void BaseInput::BindInputsForSession()
 	attachInfo.actionSets = sets.data();
 	attachInfo.countActionSets = sets.size();
 	OOVR_FAILED_XR_ABORT(xrAttachSessionActionSets(xr_session.get(), &attachInfo));
-	NmsGaze::attach(xr_session.get());
 
 	// Setup hand tracking if supported
 	if (xr_gbl->handTrackingProperties.supportsHandTracking) {
@@ -1061,7 +1054,6 @@ void BaseInput::CreateLegacyActions()
 	setInfo.priority = 0;
 
 	OOVR_FAILED_XR_ABORT(xrCreateActionSet(xr_instance, &setInfo, &legacyInputsSet));
-	NmsGaze::bind(xr_instance, legacyInputsSet);
 
 	for (int i = 0; i < 2; i++) {
 		LegacyControllerActions& ctrl = legacyControllers[i];
@@ -1127,13 +1119,6 @@ EVRInputError BaseInput::GetActionHandle(const char* pchActionName, VRActionHand
 {
 	*pHandle = actions.LookupHandle(pchActionName);
 	if (!cast_AH(*pHandle)) {
-		const std::string requestedName = lowerStr(pchActionName);
-		// NMS still requests these legacy analogue ship actions even though they
-		// are absent from its current manifest. Keep their stable dummy handles
-		// valid; GetAnalogActionData supplies them from the right Touch stick.
-		if (requestedName == "/actions/shipcontrols/in/ship_yaw"
-		    || requestedName == "/actions/shipcontrols/in/ship_pitch")
-			return vr::VRInputError_None;
 		OOVR_LOGF("Action name not found: %s", pchActionName);
 		return vr::VRInputError_NameNotFound;
 	}
@@ -1224,8 +1209,6 @@ EVRInputError BaseInput::UpdateActionState(VR_ARRAY_COUNT(unSetCount) VRActiveAc
 	syncInfo.activeActionSets = aas.data();
 	syncInfo.countActiveActionSets = aas.size();
 	OOVR_FAILED_XR_ABORT(xrSyncActions(xr_session.get(), &syncInfo));
-	if (NmsGaze::ready())
-		NmsGaze::update(xr_session.get(), xr_gbl->viewSpace, xr_gbl->GetBestTime());
 	syncSerial++;
 
 	return VRInputError_None;
@@ -1242,8 +1225,6 @@ void BaseInput::InternalUpdate()
 	syncInfo.activeActionSets = &aas;
 	syncInfo.countActiveActionSets = 1;
 	OOVR_FAILED_XR_SOFT_ABORT(xrSyncActions(xr_session.get(), &syncInfo));
-	if (NmsGaze::ready())
-		NmsGaze::update(xr_session.get(), xr_gbl->viewSpace, xr_gbl->GetBestTime());
 	syncSerial++;
 }
 
@@ -1316,7 +1297,7 @@ XrResult BaseInput::getBooleanOrDpadData(Action& action, const XrActionStateGetI
 		if (!parent_state.isActive) {
 			continue;
 		}
-		OOVR_LOG_ONCE("NMS_DPAD_ACTIVE_MERGE_V1");
+		OOVR_LOG_ONCE("AS1HD Test 01: digital input");
 
 		// convert to polar coordinates
 		// angle is in radians
@@ -1455,18 +1436,6 @@ EVRInputError BaseInput::GetDigitalActionData(VRActionHandle_t action, InputDigi
 
 	// Note it's possible we didn't set any output if this action isn't bound to anything, just leave the
 	//  struct at it's default values.
-	if (!NmsVulkanKeyboard::IsActive()
-	    && (act->fullName == "/actions/shipcontrols/in/right" || act->fullName == "/actions/shipcontrols/in/left")) {
-		XrActionStateGetInfo axisInfo{ XR_TYPE_ACTION_STATE_GET_INFO };
-		axisInfo.action = legacyControllers[ITrackedDevice::HAND_RIGHT].stickX;
-		XrActionStateFloat axis{ XR_TYPE_ACTION_STATE_FLOAT };
-		OOVR_FAILED_XR_ABORT(xrGetActionStateFloat(xr_session.get(), &axisInfo, &axis));
-		const bool wantsRight = act->fullName == "/actions/shipcontrols/in/right";
-		const bool pressed = axis.isActive && (wantsRight ? axis.currentState > 0.5f : axis.currentState < -0.5f);
-		pActionData->bActive = axis.isActive;
-		pActionData->bChanged = pActionData->bState != pressed;
-		pActionData->bState = pressed;
-	}
 	if (NmsVulkanKeyboard::IsActive()) {
 		pActionData->bState = false;
 		pActionData->bChanged = false;
@@ -1482,24 +1451,6 @@ EVRInputError BaseInput::GetAnalogActionData(VRActionHandle_t action, InputAnalo
 	OOVR_FALSE_ABORT(unActionDataSize == sizeof(*pActionData));
 	Action* act = cast_AH(action);
 	if (!act) {
-		// Recent NMS still asks for this older analogue action even though its
-		// shipped manifest only contains the newer left/right D-pad actions.
-		// SteamVR supplies the right Touch stick X axis for it; reproduce that
-		// compatibility behaviour instead of rejecting the pre-manifest handle.
-		const std::string virtualActionName = actions.LookupName(action);
-		if (virtualActionName == "/actions/shipcontrols/in/ship_yaw"
-		    || virtualActionName == "/actions/shipcontrols/in/ship_pitch") {
-			XrActionStateGetInfo axisInfo{ XR_TYPE_ACTION_STATE_GET_INFO };
-			axisInfo.action = virtualActionName == "/actions/shipcontrols/in/ship_yaw"
-			    ? legacyControllers[ITrackedDevice::HAND_RIGHT].stickX
-			    : legacyControllers[ITrackedDevice::HAND_RIGHT].stickY;
-			XrActionStateFloat axis{ XR_TYPE_ACTION_STATE_FLOAT };
-			OOVR_FAILED_XR_ABORT(xrGetActionStateFloat(xr_session.get(), &axisInfo, &axis));
-			pActionData->x = axis.currentState;
-			pActionData->deltaX = axis.changedSinceLastSync ? axis.currentState : 0.0f;
-			pActionData->bActive = axis.isActive;
-			return VRInputError_None;
-		}
 		OOVR_LOG_ONCE("WARNING: Invalid action handle passed!");
 		return VRInputError_InvalidHandle;
 	}
@@ -1663,7 +1614,7 @@ EVRInputError BaseInput::GetPoseActionData(VRActionHandle_t action, ETrackingUni
 
 	// Skeletons go through the legacy input thing, since they're tightly bound to either hand
 	if (act->type == ActionType::Skeleton) {
-		OOVR_LOG_ONCE("NMS hand route: GetPoseActionData is using the SKELETON pose branch");
+		OOVR_LOG_ONCE("[AS1HD Test 01] GetPoseActionData is using the SKELETON pose branch");
 		XrSpace space = legacyControllers[act->skeletalHand].gripPoseSpace;
 
 		pActionData->bActive = true; // TODO this should probably come from reading the skeleton data
@@ -1676,9 +1627,6 @@ EVRInputError BaseInput::GetPoseActionData(VRActionHandle_t action, ETrackingUni
 
 	if (act->type != ActionType::Pose)
 		OOVR_ABORTF("Invalid action type %d for action %s", act->type, act->fullName.c_str());
-	static std::set<std::string> loggedNmsPoseActions;
-	if (loggedNmsPoseActions.insert(act->fullName).second)
-		OOVR_LOGF("NMS hand route: regular POSE action requested: %s", act->fullName.c_str());
 
 	const InputValueHandle* restrictToDevice = nullptr;
 	if (ulRestrictToDevice)
@@ -1905,11 +1853,6 @@ EVRInputError BaseInput::GetSkeletalBoneData(VRActionHandle_t actionHandle, EVRS
 {
 	ZeroMemory(pTransformArray, sizeof(VRBoneTransform_t) * unTransformArrayCount);
 	GET_ACTION_FROM_HANDLE(action, actionHandle);
-	static std::set<std::string> loggedNmsSkeletonCalls;
-	const std::string skeletonDiagnostic = std::to_string((int)action->skeletalHand) + "/"
-	    + std::to_string((int)eTransformSpace) + "/" + std::to_string((int)eMotionRange);
-	if (loggedNmsSkeletonCalls.insert(skeletonDiagnostic).second)
-		OOVR_LOGF("NMS hand route: GetSkeletalBoneData hand/space/range = %s", skeletonDiagnostic.c_str());
 
 	// FIXME remove
 	// Hand labs is in parent transform space, and usually 'with controller' motion range
