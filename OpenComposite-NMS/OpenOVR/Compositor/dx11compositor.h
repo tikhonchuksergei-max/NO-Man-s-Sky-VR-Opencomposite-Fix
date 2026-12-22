@@ -11,6 +11,7 @@ public:
 	// Override
 	virtual void Invoke(const vr::Texture_t* texture, const vr::VRTextureBounds_t* bounds) override;
 
+	void CopyEyeTexture(const vr::Texture_t* texture, const vr::VRTextureBounds_t* bounds, int eyeIndex);
 	virtual void InvokeCubemap(const vr::Texture_t* textures) override;
 	virtual bool SupportsCubemap() override { return true; }
 

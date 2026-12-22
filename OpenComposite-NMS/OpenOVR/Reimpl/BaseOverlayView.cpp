@@ -36,7 +36,8 @@ vr::EVROverlayError BaseOverlayView::AcquireOverlayView(vr::VROverlayHandle_t ul
  */
 vr::EVROverlayError BaseOverlayView::ReleaseOverlayView(OOVR_VROverlayView_t* pOverlayView)
 {
-	STUBBED();
+	// This backend never acquires native overlay views. Unity releases an empty view on exit.
+	return vr::VROverlayError_None;
 }
 
 /** Posts an overlay event */

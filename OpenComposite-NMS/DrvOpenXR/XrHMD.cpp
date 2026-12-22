@@ -185,6 +185,11 @@ vr::HmdMatrix34_t XrHMD::GetEyeToHeadTransform(vr::EVREye eEye)
 		}
 	}
 
+	if (time != ~XrTime(0)) {
+		OOVR_LOG_ONCEF("[AS1HD Test 07] eye X %.5f %.5f yaw quaternion Y %.5f %.5f FOV L/R %.4f %.4f | %.4f %.4f",
+		    views[0].pose.position.x, views[1].pose.position.x, views[0].pose.orientation.y, views[1].pose.orientation.y,
+		    views[0].fov.angleLeft, views[0].fov.angleRight, views[1].fov.angleLeft, views[1].fov.angleRight);
+	}
 	return G2S_m34(X2G_om34_pose(views[eEye].pose));
 }
 

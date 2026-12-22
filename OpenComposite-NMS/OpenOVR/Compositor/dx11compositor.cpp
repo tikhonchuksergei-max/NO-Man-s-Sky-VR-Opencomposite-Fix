@@ -3,6 +3,7 @@
 #if defined(SUPPORT_DX) && defined(SUPPORT_DX11)
 
 #include "dx11compositor.h"
+#include <atomic>
 
 #include "../Misc/Config.h"
 #include "../Misc/xr_ext.h"
@@ -279,6 +280,11 @@ void DX11Compositor::CheckCreateSwapChain(const vr::Texture_t* texture, const vr
 
 void DX11Compositor::Invoke(const vr::Texture_t* texture, const vr::VRTextureBounds_t* bounds)
 {
+	CopyEyeTexture(texture, bounds, -1);
+}
+
+void DX11Compositor::CopyEyeTexture(const vr::Texture_t* texture, const vr::VRTextureBounds_t* bounds, int eyeIndex)
+{
 	auto* src = (ID3D11Texture2D*)texture->handle;
 
 	// OpenXR swap chain doesn't support weird formats like DXGI_FORMAT_BC1_TYPELESS
@@ -292,6 +298,15 @@ void DX11Compositor::Invoke(const vr::Texture_t* texture, const vr::VRTextureBou
 		return;
 	}
 
+	// Unity single-pass stereo uses slices 0 and 1. Separate textures and overlays use slice 0.
+	const UINT slice = eyeIndex == 1 && srcDesc.ArraySize == 2 ? 1u : 0u;
+	const UINT subresource = slice * srcDesc.MipLevels;
+	if (eyeIndex >= 0 && eyeIndex < 2) {
+		static std::atomic<unsigned> seen[2] = {};
+		const unsigned mask = srcDesc.ArraySize == 2 ? 2u : 1u;
+		if (!(seen[eyeIndex].fetch_or(mask) & mask))
+			OOVR_LOGF("[AS1HD Test 07] eye=%d size=%ux%u array=%u slice=%u mips=%u samples=%u", eyeIndex, srcDesc.Width, srcDesc.Height, srcDesc.ArraySize, slice, srcDesc.MipLevels, srcDesc.SampleDesc.Count);
+	}
 	CheckCreateSwapChain(texture, bounds, false);
 
 	// First reserve an image from the swapchain
@@ -326,12 +341,12 @@ void DX11Compositor::Invoke(const vr::Texture_t* texture, const vr::VRTextureBou
 	sourceRegion.back = 1;
 
 	// Bounds describe an inverted image so copy texture using pixel shader inverting on copy
-	// AS1HD Test 06: isolate the observed square loading overlay from eye
+	// AS1HD Test 07: isolate the observed square loading overlay from eye
 	// submissions. Copy scanlines on GPU to preserve the typeless format
 	// without modifying Unity's shader state. Diagnostic path only.
-	if (!bounds && srcDesc.Width == 1000 && srcDesc.Height == 1000 &&
+	if (eyeIndex < 0 && !bounds && srcDesc.Width == 1000 && srcDesc.Height == 1000 &&
 	    srcDesc.Format == DXGI_FORMAT_R8G8B8A8_TYPELESS && srcDesc.SampleDesc.Count == 1) {
-		OOVR_LOG_ONCE("[AS1HD Test 06] vertical flip for 1000x1000 DX11 overlay");
+		OOVR_LOG_ONCE("[AS1HD Test 07] vertical flip for 1000x1000 DX11 overlay");
 		for (UINT y = 0; y < srcDesc.Height; ++y) {
 			sourceRegion.top = y;
 			sourceRegion.bottom = y + 1;
@@ -400,10 +415,10 @@ void DX11Compositor::Invoke(const vr::Texture_t* texture, const vr::VRTextureBou
 		if (srcDesc.SampleDesc.Count > 1) {
 			D3D11_TEXTURE2D_DESC resDesc = srcDesc;
 			resDesc.SampleDesc.Count = 1;
-			context->ResolveSubresource(resolvedMSAATextures[currentIndex], 0, src, 0, resDesc.Format);
+			context->ResolveSubresource(resolvedMSAATextures[currentIndex], 0, src, subresource, resDesc.Format);
 			context->CopySubresourceRegion(imagesHandles[currentIndex].texture, 0, 0, 0, 0, resolvedMSAATextures[currentIndex], 0, &sourceRegion);
 		} else {
-			context->CopySubresourceRegion(imagesHandles[currentIndex].texture, 0, 0, 0, 0, src, 0, &sourceRegion);
+			context->CopySubresourceRegion(imagesHandles[currentIndex].texture, 0, 0, 0, 0, src, subresource, &sourceRegion);
 		}
 	}
 
@@ -460,7 +475,7 @@ void DX11Compositor::Invoke(XruEye eye, const vr::Texture_t* texture, const vr::
 {
 
 	// Copy the texture across
-	Invoke(texture, ptrBounds);
+	CopyEyeTexture(texture, ptrBounds, static_cast<int>(eye));
 
 	// Set the viewport up
 	// TODO deduplicate with dx11compositor, and use for all compositors
