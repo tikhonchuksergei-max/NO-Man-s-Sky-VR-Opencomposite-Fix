@@ -13,6 +13,8 @@
 #include "Misc/debug_helper.h"
 #include "steamvr_abi.h"
 #include <functional>
+#include <mutex>
+#include <cstring>
 #include <map>
 #include <memory>
 
@@ -24,6 +26,9 @@
 using namespace vr;
 
 // Binary-compatible openvr_api.dll implementation
+static std::recursive_mutex startupMutex;
+static bool unityBootstrap = false;
+static unsigned earlyQueries = 0;
 static bool running;
 static bool running_ovr; // are we in an apptype which uses LibOVR?
 static uint32_t current_init_token = 1;
@@ -50,12 +55,28 @@ using correct_layout_unique = std::unique_ptr<CVRCorrectLayout, std::function<vo
 
 static std::map<std::string, correct_layout_unique> interfaces;
 
+VR_INTERFACE uint32_t VR_CALLTYPE VR_InitInternal2(EVRInitError*, EVRApplicationType, const char*);
+
 VR_INTERFACE void* VR_CALLTYPE VR_GetGenericInterface(const char* interfaceVersion, EVRInitError* error)
 {
-	if (!running) {
-		OOVR_LOGF("[INFO] VR_GetGenericInterface called while OOVR not running, setting error=NotInitialized, for interfaceVersion=%s", interfaceVersion);
-		*error = VRInitError_Init_NotInitialized;
-		return NULL;
+	EVRInitError localError = VRInitError_None;
+	if (!error) error = &localError;
+	{
+		std::lock_guard<std::recursive_mutex> lock(startupMutex);
+		// AS1HD probes function tables before the native compositor request.
+		if (!running && !unityBootstrap && interfaceVersion &&
+		    std::strcmp(interfaceVersion, "IVRCompositor_026") == 0) {
+			unityBootstrap = true;
+			OOVR_LOG("[AS1HD Test 03] Unity compositor requested before scene init");
+			VR_InitInternal2(error, VRApplication_Scene, nullptr);
+			if (*error != VRInitError_None) return nullptr;
+		}
+		if (!running || !interfaceVersion) {
+			if (++earlyQueries <= 8 || (earlyQueries & (earlyQueries - 1)) == 0)
+				OOVR_LOGF("[AS1HD Test 03] early query #%u: %s", earlyQueries, interfaceVersion ? interfaceVersion : "(null)");
+			*error = VRInitError_Init_NotInitialized;
+			return nullptr;
+		}
 	}
 
 	// Unless we later change this otherwise, it was successful.
@@ -151,7 +172,7 @@ VR_INTERFACE char* VR_GetStringForHmdError(int err)
 	static thread_local char description[256];
 	const char* message = VR_GetVRInitErrorAsEnglishDescription(static_cast<EVRInitError>(err));
 	std::snprintf(description, sizeof(description), "%s", message);
-	OOVR_LOGF("[AS1HD Test 02] VR_GetStringForHmdError(%d): %s", err, description);
+	OOVR_LOGF("[AS1HD Test 03] VR_GetStringForHmdError(%d): %s", err, description);
 	return description;
 }
 
@@ -230,6 +251,14 @@ VR_INTERFACE uint32_t VR_CALLTYPE VR_InitInternal(EVRInitError* peError, EVRAppl
 
 VR_INTERFACE uint32_t VR_CALLTYPE VR_InitInternal2(EVRInitError* peError, EVRApplicationType eApplicationType, const char* pStartupInfo)
 {
+	std::lock_guard<std::recursive_mutex> lock(startupMutex);
+	EVRInitError localError = VRInitError_None;
+	if (!peError) peError = &localError;
+	if (running && unityBootstrap && eApplicationType == VRApplication_Scene) {
+		*peError = VRInitError_None;
+		return current_init_token;
+	}
+	OOVR_LOGF("[AS1HD Test 03] VR_InitInternal2 type=%d", int(eApplicationType));
 	BaseClientCore::appType = eApplicationType;
 	*peError = VRInitError_None;
 
@@ -349,6 +378,9 @@ VR_INTERFACE const char* VR_CALLTYPE VR_RuntimePath()
 
 VR_INTERFACE void VR_CALLTYPE VR_ShutdownInternal()
 {
+	std::lock_guard<std::recursive_mutex> lock(startupMutex);
+	unityBootstrap = false;
+	earlyQueries = 0;
 	OOVR_LOG("OpenComposite shutdown");
 
 	// Reset interfaces
