@@ -1,4 +1,5 @@
 // dllmain.cpp : Defines the entry point for the DLL application.
+#include <cstdio>
 #include "stdafx.h"
 
 #include "plat.h"
@@ -141,9 +142,17 @@ VR_INTERFACE uint32_t VR_CALLTYPE VR_GetInitToken()
 	return current_init_token;
 }
 
+VR_INTERFACE const char* VR_CALLTYPE VR_GetVRInitErrorAsEnglishDescription(EVRInitError error);
+
 VR_INTERFACE char* VR_GetStringForHmdError(int err)
 {
-	OOVR_ABORT("Stub");
+	// Unity queries this legacy export before VR_InitInternal. Keep the
+	// writable result valid until the next request on this thread.
+	static thread_local char description[256];
+	const char* message = VR_GetVRInitErrorAsEnglishDescription(static_cast<EVRInitError>(err));
+	std::snprintf(description, sizeof(description), "%s", message);
+	OOVR_LOGF("[AS1HD Test 02] VR_GetStringForHmdError(%d): %s", err, description);
+	return description;
 }
 
 VR_INTERFACE const char* VR_CALLTYPE VR_GetVRInitErrorAsEnglishDescription(EVRInitError error)
