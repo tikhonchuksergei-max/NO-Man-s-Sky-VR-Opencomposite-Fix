@@ -1109,47 +1109,14 @@ void BaseInput::CreateLegacyActions()
 	}
 }
 
-#ifdef _WIN32
-// Unity can ask for handles before it registers the SteamVR manifest.
-static void LoadVertigoManifest(BaseInput& input, const char* name)
-{
-	const auto key = lowerStr(name);
-	if (key != "/actions/vertigo" && key.find("/actions/vertigo/") != 0)
-		return;
-	wchar_t exe[32768];
-	const DWORD length = GetModuleFileNameW(nullptr, exe, 32768);
-	if (!length || length >= 32768) return;
-	std::wstring path(exe, length);
-	const auto sep = path.find_last_of(L"\\/");
-	if (sep == std::wstring::npos) return;
-	path.resize(sep + 1);
-	path += L"ArizonaSunshine1hd_Data\\StreamingAssets\\SteamVR\\actions.json";
-	if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) {
-		OOVR_LOG_ONCE("[AS1HD Test 04] actions.json missing beside game executable");
-		return;
-	}
-	std::wstring_convert<std::codecvt_utf8<wchar_t>, wchar_t> converter;
-	const auto utf8 = converter.to_bytes(path);
-	OOVR_LOG("[AS1HD Test 04] Loading Vertigo actions before handle lookup");
-	const auto result = input.SetActionManifestPath(utf8.c_str());
-	OOVR_LOGF("[AS1HD Test 04] Manifest result=%d", int(result));
-}
-#endif
-
 EVRInputError BaseInput::GetActionSetHandle(const char* pchActionSetName, VRActionSetHandle_t* pHandle)
 {
-#ifdef _WIN32
-	if (!hasLoadedActions && !restartingSession && pchActionSetName) LoadVertigoManifest(*this, pchActionSetName);
-#endif
 	*pHandle = actionSets.LookupHandle(pchActionSetName);
 	return vr::VRInputError_None;
 }
 
 EVRInputError BaseInput::GetActionHandle(const char* pchActionName, VRActionHandle_t* pHandle)
 {
-#ifdef _WIN32
-	if (!hasLoadedActions && !restartingSession && pchActionName) LoadVertigoManifest(*this, pchActionName);
-#endif
 	*pHandle = actions.LookupHandle(pchActionName);
 	if (!cast_AH(*pHandle)) {
 		OOVR_LOGF("Action name not found: %s", pchActionName);
@@ -1330,7 +1297,7 @@ XrResult BaseInput::getBooleanOrDpadData(Action& action, const XrActionStateGetI
 		if (!parent_state.isActive) {
 			continue;
 		}
-		OOVR_LOG_ONCE("AS1HD Test 04: digital input");
+		OOVR_LOG_ONCE("AS1HD Test 05: digital input");
 
 		// convert to polar coordinates
 		// angle is in radians
@@ -1647,7 +1614,7 @@ EVRInputError BaseInput::GetPoseActionData(VRActionHandle_t action, ETrackingUni
 
 	// Skeletons go through the legacy input thing, since they're tightly bound to either hand
 	if (act->type == ActionType::Skeleton) {
-		OOVR_LOG_ONCE("[AS1HD Test 04] GetPoseActionData is using the SKELETON pose branch");
+		OOVR_LOG_ONCE("[AS1HD Test 05] GetPoseActionData is using the SKELETON pose branch");
 		XrSpace space = legacyControllers[act->skeletalHand].gripPoseSpace;
 
 		pActionData->bActive = true; // TODO this should probably come from reading the skeleton data

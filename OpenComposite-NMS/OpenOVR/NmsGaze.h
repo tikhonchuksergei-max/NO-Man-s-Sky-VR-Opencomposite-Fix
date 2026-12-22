@@ -41,7 +41,7 @@ inline bool read(Sample& value)
 inline void probe(XrInstance instance, XrSystemId system)
 {
     supported = false;
-    OOVR_LOG("[AS1HD Test 04] OpenXR baseline, gaze disabled");
+    OOVR_LOG("[AS1HD Test 05] OpenXR baseline, gaze disabled");
 }
 
 inline bool ok(XrResult result, const char* step)

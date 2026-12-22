@@ -77,10 +77,20 @@ jobs:
           New-Item -ItemType Directory -Force -Path dist
           Copy-Item build/opencomposite/bin/Release/vrclient_x64.dll dist/openvr_api.dll
 
+      - name: Verify all seven Unity XRSDKOpenVR imports
+        shell: pwsh
+        run: |
+          $tool = Get-ChildItem "C:\Program Files\Microsoft Visual Studio\2022\*\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" | Select-Object -First 1
+          if (!$tool) { throw "dumpbin unavailable" }
+          $exports = & $tool.FullName /nologo /exports dist/openvr_api.dll
+          foreach ($symbol in 'VRHeadsetView','VR_GetGenericInterface','VR_ShutdownInternal','VR_InitInternal2','VR_GetInitToken','VR_IsInterfaceVersionValid','VR_GetVRInitErrorAsSymbol') {
+            if (!($exports -cmatch ("\s" + $symbol + "(\s|$)"))) { throw "Missing export $symbol" }
+          }
+
       - name: Upload DLL
         uses: actions/upload-artifact@v4
         with:
-          name: AS1HD-Test04-x64
+          name: AS1HD-Test05-x64
           path: dist/openvr_api.dll
           if-no-files-found: error
           retention-days: 30
