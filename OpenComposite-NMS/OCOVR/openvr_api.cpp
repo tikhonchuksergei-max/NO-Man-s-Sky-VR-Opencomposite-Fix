@@ -65,7 +65,7 @@ VR_INTERFACE void* VR_CALLTYPE VR_GetGenericInterface(const char* interfaceVersi
 		std::lock_guard<std::recursive_mutex> lock(startupMutex);
 		if (!running || !interfaceVersion) {
 			if (++earlyQueries <= 8 || (earlyQueries & (earlyQueries - 1)) == 0)
-				OOVR_LOGF("[AS1HD Test 05] early query #%u: %s", earlyQueries, interfaceVersion ? interfaceVersion : "(null)");
+				OOVR_LOGF("[AS1HD Test 06] early query #%u: %s", earlyQueries, interfaceVersion ? interfaceVersion : "(null)");
 			*error = VRInitError_Init_NotInitialized;
 			return nullptr;
 		}
@@ -161,7 +161,7 @@ VR_INTERFACE const char* VR_CALLTYPE VR_GetVRInitErrorAsEnglishDescription(EVRIn
 // OpenComposite has no SteamVR Headset View service.
 VR_INTERFACE void* VR_CALLTYPE VRHeadsetView()
 {
-	OOVR_LOG_ONCE("[AS1HD Test 05] SteamVR Headset View unavailable");
+	OOVR_LOG_ONCE("[AS1HD Test 06] SteamVR Headset View unavailable");
 	return nullptr;
 }
 
@@ -172,7 +172,7 @@ VR_INTERFACE char* VR_GetStringForHmdError(int err)
 	static thread_local char description[256];
 	const char* message = VR_GetVRInitErrorAsEnglishDescription(static_cast<EVRInitError>(err));
 	std::snprintf(description, sizeof(description), "%s", message);
-	OOVR_LOGF("[AS1HD Test 05] VR_GetStringForHmdError(%d): %s", err, description);
+	OOVR_LOGF("[AS1HD Test 06] VR_GetStringForHmdError(%d): %s", err, description);
 	return description;
 }
 
@@ -241,7 +241,7 @@ VR_INTERFACE const char* VR_CALLTYPE VR_GetVRInitErrorAsEnglishDescription(EVRIn
 
 VR_INTERFACE const char* VR_CALLTYPE VR_GetVRInitErrorAsSymbol(EVRInitError error)
 {
-	OOVR_LOGF("[AS1HD Test 05] Unity queried init error %d", int(error));
+	OOVR_LOGF("[AS1HD Test 06] Unity queried init error %d", int(error));
 	switch (error) {
 	case VRInitError_None: return "VRInitError_None";
 	case VRInitError_Init_NotInitialized: return "VRInitError_Init_NotInitialized";
@@ -264,7 +264,7 @@ VR_INTERFACE uint32_t VR_CALLTYPE VR_InitInternal2(EVRInitError* peError, EVRApp
 		*peError = VRInitError_None;
 		return current_init_token;
 	}
-	OOVR_LOGF("[AS1HD Test 05] VR_InitInternal2 type=%d", int(eApplicationType));
+	OOVR_LOGF("[AS1HD Test 06] VR_InitInternal2 type=%d", int(eApplicationType));
 	BaseClientCore::appType = eApplicationType;
 	*peError = VRInitError_None;
 

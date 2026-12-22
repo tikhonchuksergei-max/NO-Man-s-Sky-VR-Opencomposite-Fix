@@ -326,7 +326,19 @@ void DX11Compositor::Invoke(const vr::Texture_t* texture, const vr::VRTextureBou
 	sourceRegion.back = 1;
 
 	// Bounds describe an inverted image so copy texture using pixel shader inverting on copy
-	if (bounds && bounds->vMin > bounds->vMax && oovr_global_configuration.InvertUsingShaders() && !swapchain_rtvs.empty()) {
+	// AS1HD Test 06: isolate the observed square loading overlay from eye
+	// submissions. Copy scanlines on GPU to preserve the typeless format
+	// without modifying Unity's shader state. Diagnostic path only.
+	if (!bounds && srcDesc.Width == 1000 && srcDesc.Height == 1000 &&
+	    srcDesc.Format == DXGI_FORMAT_R8G8B8A8_TYPELESS && srcDesc.SampleDesc.Count == 1) {
+		OOVR_LOG_ONCE("[AS1HD Test 06] vertical flip for 1000x1000 DX11 overlay");
+		for (UINT y = 0; y < srcDesc.Height; ++y) {
+			sourceRegion.top = y;
+			sourceRegion.bottom = y + 1;
+			context->CopySubresourceRegion(imagesHandles[currentIndex].texture, 0,
+			    0, srcDesc.Height - 1 - y, 0, src, 0, &sourceRegion);
+		}
+	} else if (bounds && bounds->vMin > bounds->vMax && oovr_global_configuration.InvertUsingShaders() && !swapchain_rtvs.empty()) {
 		auto* src = (ID3D11Texture2D*)texture->handle;
 
 		OOVR_FAILED_DX_ABORT(device->CreateShaderResourceView(src, nullptr, &quad_texture_view));
