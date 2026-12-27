@@ -749,6 +749,7 @@ void BaseInput::BindInputsForSession()
 	attachInfo.actionSets = sets.data();
 	attachInfo.countActionSets = sets.size();
 	OOVR_FAILED_XR_ABORT(xrAttachSessionActionSets(xr_session.get(), &attachInfo));
+	NmsGaze::attach(xr_session.get());
 
 	// Setup hand tracking if supported
 	if (xr_gbl->handTrackingProperties.supportsHandTracking) {
@@ -1054,6 +1055,7 @@ void BaseInput::CreateLegacyActions()
 	setInfo.priority = 0;
 
 	OOVR_FAILED_XR_ABORT(xrCreateActionSet(xr_instance, &setInfo, &legacyInputsSet));
+	NmsGaze::bind(xr_instance, legacyInputsSet);
 
 	for (int i = 0; i < 2; i++) {
 		LegacyControllerActions& ctrl = legacyControllers[i];
@@ -1125,14 +1127,14 @@ static void LoadVertigoManifest(BaseInput& input, const char* name)
 	path.resize(sep + 1);
 	path += L"ArizonaSunshine1hd_Data\\StreamingAssets\\SteamVR\\actions.json";
 	if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) {
-		OOVR_LOG_ONCE("[AS1HD Test 06] actions.json missing beside game executable");
+		OOVR_LOG_ONCE("[AS1HD Test 08] actions.json missing beside game executable");
 		return;
 	}
 	std::wstring_convert<std::codecvt_utf8<wchar_t>, wchar_t> converter;
 	const auto utf8 = converter.to_bytes(path);
-	OOVR_LOG("[AS1HD Test 06] Loading Vertigo actions before handle lookup");
+	OOVR_LOG("[AS1HD Test 08] Loading Vertigo actions before handle lookup");
 	const auto result = input.SetActionManifestPath(utf8.c_str());
-	OOVR_LOGF("[AS1HD Test 06] Manifest result=%d", int(result));
+	OOVR_LOGF("[AS1HD Test 08] Manifest result=%d", int(result));
 }
 #endif
 
@@ -1242,6 +1244,7 @@ EVRInputError BaseInput::UpdateActionState(VR_ARRAY_COUNT(unSetCount) VRActiveAc
 	syncInfo.activeActionSets = aas.data();
 	syncInfo.countActiveActionSets = aas.size();
 	OOVR_FAILED_XR_ABORT(xrSyncActions(xr_session.get(), &syncInfo));
+	if (NmsGaze::ready()) NmsGaze::update(xr_session.get(), xr_gbl->viewSpace, xr_gbl->GetBestTime());
 	syncSerial++;
 
 	return VRInputError_None;
@@ -1258,6 +1261,7 @@ void BaseInput::InternalUpdate()
 	syncInfo.activeActionSets = &aas;
 	syncInfo.countActiveActionSets = 1;
 	OOVR_FAILED_XR_SOFT_ABORT(xrSyncActions(xr_session.get(), &syncInfo));
+	if (NmsGaze::ready()) NmsGaze::update(xr_session.get(), xr_gbl->viewSpace, xr_gbl->GetBestTime());
 	syncSerial++;
 }
 
@@ -1330,7 +1334,7 @@ XrResult BaseInput::getBooleanOrDpadData(Action& action, const XrActionStateGetI
 		if (!parent_state.isActive) {
 			continue;
 		}
-		OOVR_LOG_ONCE("AS1HD Test 06: digital input");
+		OOVR_LOG_ONCE("AS1HD Test 08: digital input");
 
 		// convert to polar coordinates
 		// angle is in radians
@@ -1647,7 +1651,7 @@ EVRInputError BaseInput::GetPoseActionData(VRActionHandle_t action, ETrackingUni
 
 	// Skeletons go through the legacy input thing, since they're tightly bound to either hand
 	if (act->type == ActionType::Skeleton) {
-		OOVR_LOG_ONCE("[AS1HD Test 06] GetPoseActionData is using the SKELETON pose branch");
+		OOVR_LOG_ONCE("[AS1HD Test 08] GetPoseActionData is using the SKELETON pose branch");
 		XrSpace space = legacyControllers[act->skeletalHand].gripPoseSpace;
 
 		pActionData->bActive = true; // TODO this should probably come from reading the skeleton data

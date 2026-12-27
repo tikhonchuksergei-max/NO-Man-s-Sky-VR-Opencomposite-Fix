@@ -44,6 +44,11 @@
 #include <ranges>
 #include <type_traits>
 
+#ifdef AS1HD_VRS
+void AsFrameStart(const XrView*);
+void AsFrameEnd();
+void AsFrameReset();
+#endif
 using namespace vr;
 
 static bool testOnlyOne = false;
@@ -427,6 +432,9 @@ void XrBackend::WaitForTrackingData()
 		deferredRenderingStart = true;
 	} else {
 		renderingFrame = true;
+#ifdef AS1HD_VRS
+		if (state.shouldRender && viewCount==2) AsFrameStart(views);
+#endif
 	}
 }
 
@@ -437,6 +445,9 @@ void XrBackend::StoreEyeTexture(
     vr::EVRSubmitFlags submitFlags,
     bool isFirstEye)
 {
+#ifdef AS1HD_VRS
+	AsFrameEnd();
+#endif
 	CheckOrInitCompositors(texture);
 
 	XrCompositionLayerProjectionView& layer = projectionViews[eye];
@@ -468,6 +479,9 @@ void XrBackend::StoreEyeTexture(
 
 void XrBackend::SubmitFrames(bool showSkybox, bool postPresent)
 {
+#ifdef AS1HD_VRS
+	AsFrameEnd();
+#endif
 	// Always pump events, even if the session isn't active - this is what makes the session active
 	// in the first place.
 	PumpEvents();
@@ -857,6 +871,9 @@ void XrBackend::OnSessionCreated()
 
 void XrBackend::PrepareForSessionShutdown()
 {
+#ifdef AS1HD_VRS
+	AsFrameReset();
+#endif
 	for (std::unique_ptr<Compositor>& c : compositors) {
 		c.reset();
 	}

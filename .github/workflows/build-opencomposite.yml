@@ -20,6 +20,14 @@ jobs:
       - name: Checkout source
         uses: actions/checkout@v4
 
+      - name: Checkout NVIDIA NVAPI SDK
+        uses: actions/checkout@v4
+        with:
+          repository: NVIDIA/nvapi
+          ref: 51e5aae4bc40c3ccd3fb7d4dfd94256e7bfc496e
+          path: OpenComposite-NMS/libs/nvapi
+          persist-credentials: false
+
       - name: Setup Python
         uses: actions/setup-python@v5
         with:
@@ -90,7 +98,7 @@ jobs:
       - name: Upload DLL
         uses: actions/upload-artifact@v4
         with:
-          name: AS1HD-Test07-x64
+          name: AS1HD-Test08-x64
           path: dist/openvr_api.dll
           if-no-files-found: error
           retention-days: 30

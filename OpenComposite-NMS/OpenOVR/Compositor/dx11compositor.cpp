@@ -4,6 +4,12 @@
 
 #include "dx11compositor.h"
 #include <atomic>
+#ifdef AS1HD_VRS
+#include "ArizonaVrs.h"
+void AsFrameStart(const XrView* views) { ArizonaVrs::begin(views); }
+void AsFrameEnd() { ArizonaVrs::end(); }
+void AsFrameReset() { ArizonaVrs::reset(); }
+#endif
 
 #include "../Misc/Config.h"
 #include "../Misc/xr_ext.h"
@@ -302,10 +308,13 @@ void DX11Compositor::CopyEyeTexture(const vr::Texture_t* texture, const vr::VRTe
 	const UINT slice = eyeIndex == 1 && srcDesc.ArraySize == 2 ? 1u : 0u;
 	const UINT subresource = slice * srcDesc.MipLevels;
 	if (eyeIndex >= 0 && eyeIndex < 2) {
+#ifdef AS1HD_VRS
+		ArizonaVrs::observe(device,context,srcDesc);
+#endif
 		static std::atomic<unsigned> seen[2] = {};
 		const unsigned mask = srcDesc.ArraySize == 2 ? 2u : 1u;
 		if (!(seen[eyeIndex].fetch_or(mask) & mask))
-			OOVR_LOGF("[AS1HD Test 07] eye=%d size=%ux%u array=%u slice=%u mips=%u samples=%u", eyeIndex, srcDesc.Width, srcDesc.Height, srcDesc.ArraySize, slice, srcDesc.MipLevels, srcDesc.SampleDesc.Count);
+			OOVR_LOGF("[AS1HD Test 08] eye=%d size=%ux%u array=%u slice=%u mips=%u samples=%u", eyeIndex, srcDesc.Width, srcDesc.Height, srcDesc.ArraySize, slice, srcDesc.MipLevels, srcDesc.SampleDesc.Count);
 	}
 	CheckCreateSwapChain(texture, bounds, false);
 
@@ -341,12 +350,12 @@ void DX11Compositor::CopyEyeTexture(const vr::Texture_t* texture, const vr::VRTe
 	sourceRegion.back = 1;
 
 	// Bounds describe an inverted image so copy texture using pixel shader inverting on copy
-	// AS1HD Test 07: isolate the observed square loading overlay from eye
+	// AS1HD Test 08: isolate the observed square loading overlay from eye
 	// submissions. Copy scanlines on GPU to preserve the typeless format
 	// without modifying Unity's shader state. Diagnostic path only.
 	if (eyeIndex < 0 && !bounds && srcDesc.Width == 1000 && srcDesc.Height == 1000 &&
 	    srcDesc.Format == DXGI_FORMAT_R8G8B8A8_TYPELESS && srcDesc.SampleDesc.Count == 1) {
-		OOVR_LOG_ONCE("[AS1HD Test 07] vertical flip for 1000x1000 DX11 overlay");
+		OOVR_LOG_ONCE("[AS1HD Test 08] vertical flip for 1000x1000 DX11 overlay");
 		for (UINT y = 0; y < srcDesc.Height; ++y) {
 			sourceRegion.top = y;
 			sourceRegion.bottom = y + 1;

@@ -9,6 +9,23 @@
 #include <mutex>
 
 namespace NmsGaze {
+#ifdef _WIN32
+inline int mode() {
+    static const int selected=[] {
+        wchar_t path[MAX_PATH];
+        DWORD n=GetModuleFileNameW(nullptr,path,MAX_PATH);
+        if (!n || n>=MAX_PATH) return 0;
+        std::wstring file(path,n);
+        file.resize(file.find_last_of(L"\\/")+1);
+        file+=L"AS1HD-VRS.ini";
+        int value=GetPrivateProfileIntW(L"VRS",L"Mode",0,file.c_str());
+        return value==1 || value==2 ? value : 0;
+    }();
+    return selected;
+}
+#else
+inline int mode(){return 0;}
+#endif
 inline bool enabled = false;
 inline std::atomic<bool> supported{false};
 // Owned by the legacy input set and the current session, respectively.
@@ -40,15 +57,18 @@ inline bool read(Sample& value)
 
 inline void probe(XrInstance instance, XrSystemId system)
 {
-    supported = false;
-    OOVR_LOG("[AS1HD Test 06] OpenXR baseline, gaze disabled");
+    XrSystemEyeGazeInteractionPropertiesEXT gaze{XR_TYPE_SYSTEM_EYE_GAZE_INTERACTION_PROPERTIES_EXT};
+    XrSystemProperties props{XR_TYPE_SYSTEM_PROPERTIES};
+    props.next=&gaze;
+    supported=mode()==2 && enabled && xrGetSystemProperties(instance,system,&props)==XR_SUCCESS && gaze.supportsEyeGazeInteraction;
+    OOVR_LOGF("[AS1HD Test 08] VRS mode=%d gaze enabled=%d",mode(),int(supported.load()));
 }
 
 inline bool ok(XrResult result, const char* step)
 {
     if (result == XR_SUCCESS)
         return true;
-    OOVR_LOGF("[NMS-DFR] %s failed (%d)", step, int(result));
+    OOVR_LOGF("[AS1HD gaze] %s failed (%d)", step, int(result));
     return false;
 }
 
@@ -59,7 +79,7 @@ inline void bind(XrInstance instance, XrActionSet set)
     XrActionCreateInfo info{XR_TYPE_ACTION_CREATE_INFO};
     info.actionType = XR_ACTION_TYPE_POSE_INPUT;
     std::strcpy(info.actionName, "nms_gaze");
-    std::strcpy(info.localizedActionName, "NMS eye gaze");
+    std::strcpy(info.localizedActionName, "AS1HD eye gaze");
     XrAction candidate = XR_NULL_HANDLE;
     XrActionSuggestedBinding binding{};
     XrInteractionProfileSuggestedBinding profile{XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING};
@@ -84,7 +104,7 @@ inline void attach(XrSession session)
     XrSpace candidate = XR_NULL_HANDLE;
     if (ok(xrCreateActionSpace(session, &info, &candidate), "space")) {
         space = candidate;
-        OOVR_LOG("[NMS-DFR] gaze space ready");
+        OOVR_LOG("[AS1HD gaze] gaze space ready");
     }
 }
 

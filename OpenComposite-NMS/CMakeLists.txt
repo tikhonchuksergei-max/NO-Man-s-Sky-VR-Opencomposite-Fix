@@ -562,3 +562,10 @@ set_target_properties(OCOVR PROPERTIES
 get_target_property(output_dir OCOVR LIBRARY_OUTPUT_DIRECTORY)
 add_custom_command(TARGET OCOVR
 	PRE_LINK COMMAND ${CMAKE_COMMAND} -E make_directory ${output_dir})
+
+if(WIN32 AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/libs/nvapi/nvapi.h")
+    target_include_directories(OCCore PRIVATE libs/nvapi)
+    target_compile_definitions(OCCore PRIVATE AS1HD_VRS)
+    target_compile_definitions(DrvOpenXR PRIVATE AS1HD_VRS)
+    target_link_libraries(OCCore "${CMAKE_CURRENT_SOURCE_DIR}/libs/nvapi/amd64/nvapi64.lib")
+endif()
