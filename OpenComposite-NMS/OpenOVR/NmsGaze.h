@@ -10,15 +10,18 @@
 
 namespace NmsGaze {
 #ifdef _WIN32
-inline int mode() {
-    static const int selected=[] {
+inline int setting(const wchar_t* key,int fallback) {
         wchar_t path[MAX_PATH];
         DWORD n=GetModuleFileNameW(nullptr,path,MAX_PATH);
-        if (!n || n>=MAX_PATH) return 0;
+        if (!n || n>=MAX_PATH) return fallback;
         std::wstring file(path,n);
         file.resize(file.find_last_of(L"\\/")+1);
         file+=L"AS1HD-VRS.ini";
-        int value=GetPrivateProfileIntW(L"VRS",L"Mode",0,file.c_str());
+        return GetPrivateProfileIntW(L"VRS",key,fallback,file.c_str());
+}
+inline int mode() {
+    static const int selected=[] {
+        int value=setting(L"Mode",0);
         return value>=1 && value<=3 ? value : 0;
     }();
     return selected;
@@ -61,7 +64,7 @@ inline void probe(XrInstance instance, XrSystemId system)
     XrSystemProperties props{XR_TYPE_SYSTEM_PROPERTIES};
     props.next=&gaze;
     supported=mode()==2 && enabled && xrGetSystemProperties(instance,system,&props)==XR_SUCCESS && gaze.supportsEyeGazeInteraction;
-    OOVR_LOGF("[AS1HD Test 09] VRS mode=%d gaze enabled=%d",mode(),int(supported.load()));
+    OOVR_LOGF("[AS1HD Test 10] VRS mode=%d gaze enabled=%d",mode(),int(supported.load()));
 }
 
 inline bool ok(XrResult result, const char* step)

@@ -17,6 +17,7 @@ struct State {
     bool measuring=false,pending=false;
     int sampled=0;
     ULONGLONG start=0,nextSample=0;
+    ULONGLONG nextTrace=0;
     DWORD thread=0;
     bool bound=false, failed=false, initialized=false;
     int mode=-1, last=-1;
@@ -58,7 +59,7 @@ inline void observe(ID3D11Device* dev, ID3D11DeviceContext* ctx, const D3D11_TEX
     auto& s=state;
     std::lock_guard<std::mutex> lock(s.mutex);
     s.mode=NmsGaze::mode();
-    OOVR_LOG_ONCEF("[AS1HD Test 09] VRS mode=%d (0 off, 1 fixed, 2 gaze, 3 AB)",s.mode);
+    OOVR_LOG_ONCEF("[AS1HD Test 10] VRS mode=%d (0 off, 1 fixed, 2 gaze, 3 AB)",s.mode);
     if (!s.mode || s.failed || tex.ArraySize!=2 || tex.Width<512 || tex.Height<512) return;
     if (s.ctx.Get()==ctx && s.width==tex.Width && s.height==tex.Height) return;
     s.failed=true;
@@ -140,6 +141,15 @@ inline void begin(const XrView* eyes) {
         if (s.mode==3) sample(s,0);
         return;
     }
+    static const int requested=NmsGaze::setting(L"RadiusPercent",25);
+    static const int percent=requested>=5 && requested<=45 ? requested : 25;
+    static const bool coarse=NmsGaze::setting(L"OuterRate",2)==4;
+    static const bool trace=NmsGaze::setting(L"TraceCenter",0)==1;
+    const float radius=active==3 ? 0.2f : percent*0.02f;
+    const bool four=active==3 || coarse;
+    const bool record=trace && live && now>=s.nextTrace;
+    unsigned tiles[2][2]{};
+    if (record) s.nextTrace=now+500;
     for (unsigned e=0;e<2;++e) {
         auto f=eyes[e].fov;
         float l=std::tan(f.angleLeft),r=std::tan(f.angleRight);
@@ -148,12 +158,16 @@ inline void begin(const XrView* eyes) {
         float cx=live ? gaze.center[e][0] : -(r+l)/(r-l);
         float cy=live ? gaze.center[e][1] : -(u+d)/(u-d);
         if (!(std::abs(cx)<=1 && std::abs(cy)<=1)) return;
+        if (record) {
+            tiles[e][0]=static_cast<unsigned>((cx+1.f)*(s.width-1)/32.f);
+            tiles[e][1]=static_cast<unsigned>((1.f-cy)*(s.height-1)/32.f);
+        }
         unsigned char* pixels=s.data.data()+e*s.cols*s.rows;
         for (UINT y=0;y<s.rows;++y) {
             float dy=1.f-(32.f*y+16.f)/s.height-cy;
             for (UINT x=0;x<s.cols;++x) {
                 float dx=(32.f*x+16.f)/s.width-1.f-cx;
-                pixels[y*s.cols+x]=(dx*dx+dy*dy>(active==3 ? 0.04f : 0.25f)) ? 1 : 0;
+                pixels[y*s.cols+x]=(dx*dx+dy*dy>radius*radius) ? 1 : 0;
             }
         }
         s.ctx->UpdateSubresource(s.map.Get(),e,nullptr,pixels,s.cols,0);
@@ -161,7 +175,7 @@ inline void begin(const XrView* eyes) {
     NV_D3D11_VIEWPORT_SHADING_RATE_DESC vp{};
     vp.enableVariablePixelShadingRate=true;
     for (auto& rate:vp.shadingRateTable) rate=NV_PIXEL_X1_PER_RASTER_PIXEL;
-    vp.shadingRateTable[1]=active==3 ? NV_PIXEL_X1_PER_4X4_RASTER_PIXELS : NV_PIXEL_X1_PER_2X2_RASTER_PIXELS;
+    vp.shadingRateTable[1]=four ? NV_PIXEL_X1_PER_4X4_RASTER_PIXELS : NV_PIXEL_X1_PER_2X2_RASTER_PIXELS;
     NV_D3D11_VIEWPORTS_SHADING_RATE_DESC desc{};
     desc.version=NV_D3D11_VIEWPORTS_SHADING_RATE_DESC_VER;
     desc.numViewports=1; desc.pViewports=&vp;
@@ -175,6 +189,16 @@ inline void begin(const XrView* eyes) {
         OOVR_LOGF("[AS1HD VRS] binding failed %d",int(status));
     } else {
         OOVR_LOG_ONCE("[AS1HD VRS] frame binding OK");
+        if (record) {
+            unsigned changed[2]{};
+            for (unsigned e=0;e<2;++e) {
+                const auto* p=s.data.data()+e*s.cols*s.rows;
+                for (unsigned j=0;j<s.cols*s.rows;++j)
+                    if (!p[j]) ++changed[e];
+            }
+            OOVR_LOGF("[AS1HD center] tiles L=%u,%u R=%u,%u full=%u/%u radius=%d rate=%d",
+                tiles[0][0],tiles[0][1],tiles[1][0],tiles[1][1],changed[0],changed[1],percent,four?4:2);
+        }
         if (active==3) sample(s,3);
     }
 }
