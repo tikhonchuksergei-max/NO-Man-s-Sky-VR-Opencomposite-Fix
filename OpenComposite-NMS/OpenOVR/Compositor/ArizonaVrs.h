@@ -59,7 +59,7 @@ inline void observe(ID3D11Device* dev, ID3D11DeviceContext* ctx, const D3D11_TEX
     auto& s=state;
     std::lock_guard<std::mutex> lock(s.mutex);
     s.mode=NmsGaze::mode();
-    OOVR_LOG_ONCEF("[AS1HD Test 10] VRS mode=%d (0 off, 1 fixed, 2 gaze, 3 AB)",s.mode);
+    OOVR_LOG_ONCEF("[AS1HD Test 11] VRS mode=%d (0 off, 1 fixed, 2 gaze, 3 AB, 4 sweep)",s.mode);
     if (!s.mode || s.failed || tex.ArraySize!=2 || tex.Width<512 || tex.Height<512) return;
     if (s.ctx.Get()==ctx && s.width==tex.Width && s.height==tex.Height) return;
     s.failed=true;
@@ -129,10 +129,11 @@ inline void begin(const XrView* eyes) {
     off(s);
     if (s.failed) return;
     NmsGaze::Sample gaze;
-    const bool live=s.mode==2 && NmsGaze::read(gaze) && gaze.stereo;
+    const bool valid=(s.mode==2 || s.mode==4) && NmsGaze::read(gaze) && gaze.stereo;
+    const bool live=s.mode==2 && valid;
     const auto now=GetTickCount64();
     if (!s.start) s.start=now;
-    const int active=s.mode==3 ? (((now-s.start)/6000)%2 ? 3 : 0) : live ? 2 : (s.mode==1 ? 1 : 0);
+    const int active=s.mode==4 ? 4 : s.mode==3 ? (((now-s.start)/6000)%2 ? 3 : 0) : live ? 2 : (s.mode==1 ? 1 : 0);
     if (active!=s.last) {
         OOVR_LOGF("[AS1HD VRS] active mode=%d",active);
         s.last=active;
@@ -147,9 +148,11 @@ inline void begin(const XrView* eyes) {
     static const bool trace=NmsGaze::setting(L"TraceCenter",0)==1;
     const float radius=active==3 ? 0.2f : percent*0.02f;
     const bool four=active==3 || coarse;
-    const bool record=trace && live && now>=s.nextTrace;
+    // Independent control: known optical-axis offsets while observing real gaze separately.
+    const unsigned step=unsigned(((now-s.start)/4000)%5);
+    const bool record=trace && (live || active==4) && now>=s.nextTrace;
     unsigned tiles[2][2]{};
-    if (record) s.nextTrace=now+500;
+    if (record) s.nextTrace=now+250;
     for (unsigned e=0;e<2;++e) {
         auto f=eyes[e].fov;
         float l=std::tan(f.angleLeft),r=std::tan(f.angleRight);
@@ -157,6 +160,13 @@ inline void begin(const XrView* eyes) {
         if (!(l<0 && r>0 && u>0 && d<0)) return;
         float cx=live ? gaze.center[e][0] : -(r+l)/(r-l);
         float cy=live ? gaze.center[e][1] : -(u+d)/(u-d);
+        if (active==4) {
+            // Same tangent-space direction in both eyes, even with asymmetric FOV.
+            const float tx=step==1 ? -0.55f : step==2 ? 0.55f : 0.f;
+            const float ty=step==3 ? 0.45f : step==4 ? -0.45f : 0.f;
+            cx=(2*tx-r-l)/(r-l);
+            cy=(2*ty-u-d)/(u-d);
+        }
         if (!(std::abs(cx)<=1 && std::abs(cy)<=1)) return;
         if (record) {
             tiles[e][0]=static_cast<unsigned>((cx+1.f)*(s.width-1)/32.f);
@@ -190,6 +200,10 @@ inline void begin(const XrView* eyes) {
     } else {
         OOVR_LOG_ONCE("[AS1HD VRS] frame binding OK");
         if (record) {
+            const auto head=NmsGaze::rotation(eyes[0].pose.orientation)*glm::vec3(0,0,-1);
+            const auto ray=valid ? gaze.ray : glm::vec3(0);
+            OOVR_LOGF("[AS1HD trace] step=%d head=%.3f,%.3f,%.3f valid=%d gaze=%.3f,%.3f,%.3f",
+                active==4 ? int(step) : -1,head.x,head.y,head.z,int(valid),ray.x,ray.y,ray.z);
             unsigned changed[2]{};
             for (unsigned e=0;e<2;++e) {
                 const auto* p=s.data.data()+e*s.cols*s.rows;
