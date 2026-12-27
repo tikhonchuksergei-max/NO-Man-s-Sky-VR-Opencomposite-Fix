@@ -18,6 +18,30 @@ struct State {
     int sampled=0;
     ULONGLONG start=0,nextSample=0;
     ULONGLONG nextTrace=0;
+    struct Hold {
+        ULONGLONG until=0, since=0;
+        int side=0;
+        bool armed=false;
+        NmsGaze::Sample captured{};
+        bool update(ULONGLONG now,bool valid,const NmsGaze::Sample& gaze) {
+            if (now<until) return true;
+            if (until) { until=0; captured={}; }
+            if (!valid || !(gaze.ray.z < -0.001f)) { side=0; return false; }
+            const float tx=gaze.ray.x/-gaze.ray.z;
+            if (std::abs(tx)<0.14f) armed=true;
+            const int direction=tx>0.30f ? 1 : tx< -0.30f ? -1 : 0;
+            if (!armed || !direction) { side=0; return false; }
+            for (const auto& c:gaze.center) {
+                if (!(std::abs(c[0])<=1 && std::abs(c[1])<=1)) { side=0; return false; }
+            }
+            if (side!=direction) { side=direction; since=now; return false; }
+            if (now-since<350) return false;
+            captured=gaze;
+            until=now+5000;
+            armed=false; side=0;
+            return true;
+        }
+    } hold;
     DWORD thread=0;
     bool bound=false, failed=false, initialized=false;
     int mode=-1, last=-1;
@@ -51,7 +75,7 @@ inline void reset() {
     auto& s=state;
     std::lock_guard<std::mutex> lock(s.mutex);
     off(s);
-    s.stats.Reset(); s.pending=false; s.start=0;
+    s.stats.Reset(); s.pending=false; s.start=0; s.hold={};
     s.view.Reset(); s.map.Reset(); s.ctx.Reset();
     s.failed=false; s.width=0; s.last=-1;
 }
@@ -59,7 +83,7 @@ inline void observe(ID3D11Device* dev, ID3D11DeviceContext* ctx, const D3D11_TEX
     auto& s=state;
     std::lock_guard<std::mutex> lock(s.mutex);
     s.mode=NmsGaze::mode();
-    OOVR_LOG_ONCEF("[AS1HD Test 11] VRS mode=%d (0 off, 1 fixed, 2 gaze, 3 AB, 4 sweep)",s.mode);
+    OOVR_LOG_ONCEF("[AS1HD Test 12] VRS mode=%d (0 off, 1 fixed, 2 gaze, 3 AB, 4 sweep, 5 hold)",s.mode);
     if (!s.mode || s.failed || tex.ArraySize!=2 || tex.Width<512 || tex.Height<512) return;
     if (s.ctx.Get()==ctx && s.width==tex.Width && s.height==tex.Height) return;
     s.failed=true;
@@ -73,7 +97,7 @@ inline void observe(ID3D11Device* dev, ID3D11DeviceContext* ctx, const D3D11_TEX
     if (result!=NVAPI_OK || !caps.bVariablePixelRateShadingSupported) {
         OOVR_LOGF("[AS1HD VRS] unsupported or caps error %d",int(result)); return;
     }
-    s.stats.Reset(); s.pending=false; s.start=0; s.nextSample=0;
+    s.stats.Reset(); s.pending=false; s.start=0; s.hold={}; s.nextSample=0;
     if (s.mode==3) {
         D3D11_QUERY_DESC q{D3D11_QUERY_PIPELINE_STATISTICS,0};
         if (FAILED(dev->CreateQuery(&q,s.stats.GetAddressOf())))
@@ -129,11 +153,13 @@ inline void begin(const XrView* eyes) {
     off(s);
     if (s.failed) return;
     NmsGaze::Sample gaze;
-    const bool valid=(s.mode==2 || s.mode==4) && NmsGaze::read(gaze) && gaze.stereo;
+    const bool valid=(s.mode==2 || s.mode==4 || s.mode==5) && NmsGaze::read(gaze) && gaze.stereo;
     const bool live=s.mode==2 && valid;
     const auto now=GetTickCount64();
     if (!s.start) s.start=now;
-    const int active=s.mode==4 ? 4 : s.mode==3 ? (((now-s.start)/6000)%2 ? 3 : 0) : live ? 2 : (s.mode==1 ? 1 : 0);
+    const bool held=s.mode==5 && s.hold.update(now,valid,gaze);
+    const auto& selected=held ? s.hold.captured : gaze;
+    const int active=held ? 5 : s.mode==4 ? 4 : s.mode==3 ? (((now-s.start)/6000)%2 ? 3 : 0) : live ? 2 : (s.mode==1 ? 1 : 0);
     if (active!=s.last) {
         OOVR_LOGF("[AS1HD VRS] active mode=%d",active);
         s.last=active;
@@ -150,7 +176,7 @@ inline void begin(const XrView* eyes) {
     const bool four=active==3 || coarse;
     // Independent control: known optical-axis offsets while observing real gaze separately.
     const unsigned step=unsigned(((now-s.start)/4000)%5);
-    const bool record=trace && (live || active==4) && now>=s.nextTrace;
+    const bool record=trace && (live || held || active==4) && now>=s.nextTrace;
     unsigned tiles[2][2]{};
     if (record) s.nextTrace=now+250;
     for (unsigned e=0;e<2;++e) {
@@ -158,8 +184,8 @@ inline void begin(const XrView* eyes) {
         float l=std::tan(f.angleLeft),r=std::tan(f.angleRight);
         float u=std::tan(f.angleUp),d=std::tan(f.angleDown);
         if (!(l<0 && r>0 && u>0 && d<0)) return;
-        float cx=live ? gaze.center[e][0] : -(r+l)/(r-l);
-        float cy=live ? gaze.center[e][1] : -(u+d)/(u-d);
+        float cx= (live || held) ? selected.center[e][0] : -(r+l)/(r-l);
+        float cy= (live || held) ? selected.center[e][1] : -(u+d)/(u-d);
         if (active==4) {
             // Same tangent-space direction in both eyes, even with asymmetric FOV.
             const float tx=step==1 ? -0.55f : step==2 ? 0.55f : 0.f;
