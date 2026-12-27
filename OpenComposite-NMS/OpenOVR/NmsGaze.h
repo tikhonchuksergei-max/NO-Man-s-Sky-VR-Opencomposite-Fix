@@ -19,7 +19,7 @@ inline int mode() {
         file.resize(file.find_last_of(L"\\/")+1);
         file+=L"AS1HD-VRS.ini";
         int value=GetPrivateProfileIntW(L"VRS",L"Mode",0,file.c_str());
-        return value==1 || value==2 ? value : 0;
+        return value>=1 && value<=3 ? value : 0;
     }();
     return selected;
 }
@@ -61,7 +61,7 @@ inline void probe(XrInstance instance, XrSystemId system)
     XrSystemProperties props{XR_TYPE_SYSTEM_PROPERTIES};
     props.next=&gaze;
     supported=mode()==2 && enabled && xrGetSystemProperties(instance,system,&props)==XR_SUCCESS && gaze.supportsEyeGazeInteraction;
-    OOVR_LOGF("[AS1HD Test 08] VRS mode=%d gaze enabled=%d",mode(),int(supported.load()));
+    OOVR_LOGF("[AS1HD Test 09] VRS mode=%d gaze enabled=%d",mode(),int(supported.load()));
 }
 
 inline bool ok(XrResult result, const char* step)

@@ -13,6 +13,10 @@ struct State {
     ComPtr<ID3D11Texture2D> map;
     ComPtr<ID3D11NvShadingRateResourceView> view;
     UINT width=0,height=0,cols=0,rows=0;
+    ComPtr<ID3D11Query> stats;
+    bool measuring=false,pending=false;
+    int sampled=0;
+    ULONGLONG start=0,nextSample=0;
     DWORD thread=0;
     bool bound=false, failed=false, initialized=false;
     int mode=-1, last=-1;
@@ -21,6 +25,11 @@ struct State {
 inline State state;
 
 inline void off(State& s) {
+    if (s.measuring) {
+        s.ctx->End(s.stats.Get());
+        s.measuring=false;
+        s.pending=true;
+    }
     if (!s.bound) return;
     NV_D3D11_VIEWPORTS_SHADING_RATE_DESC desc{};
     desc.version=NV_D3D11_VIEWPORTS_SHADING_RATE_DESC_VER;
@@ -41,6 +50,7 @@ inline void reset() {
     auto& s=state;
     std::lock_guard<std::mutex> lock(s.mutex);
     off(s);
+    s.stats.Reset(); s.pending=false; s.start=0;
     s.view.Reset(); s.map.Reset(); s.ctx.Reset();
     s.failed=false; s.width=0; s.last=-1;
 }
@@ -48,7 +58,7 @@ inline void observe(ID3D11Device* dev, ID3D11DeviceContext* ctx, const D3D11_TEX
     auto& s=state;
     std::lock_guard<std::mutex> lock(s.mutex);
     s.mode=NmsGaze::mode();
-    OOVR_LOG_ONCEF("[AS1HD Test 08] VRS mode=%d (0 off, 1 fixed, 2 gaze)",s.mode);
+    OOVR_LOG_ONCEF("[AS1HD Test 09] VRS mode=%d (0 off, 1 fixed, 2 gaze, 3 AB)",s.mode);
     if (!s.mode || s.failed || tex.ArraySize!=2 || tex.Width<512 || tex.Height<512) return;
     if (s.ctx.Get()==ctx && s.width==tex.Width && s.height==tex.Height) return;
     s.failed=true;
@@ -61,6 +71,12 @@ inline void observe(ID3D11Device* dev, ID3D11DeviceContext* ctx, const D3D11_TEX
     auto result=NvAPI_D3D1x_GetGraphicsCapabilities(dev,NV_D3D1x_GRAPHICS_CAPS_VER,&caps);
     if (result!=NVAPI_OK || !caps.bVariablePixelRateShadingSupported) {
         OOVR_LOGF("[AS1HD VRS] unsupported or caps error %d",int(result)); return;
+    }
+    s.stats.Reset(); s.pending=false; s.start=0; s.nextSample=0;
+    if (s.mode==3) {
+        D3D11_QUERY_DESC q{D3D11_QUERY_PIPELINE_STATISTICS,0};
+        if (FAILED(dev->CreateQuery(&q,s.stats.GetAddressOf())))
+            OOVR_LOG("[AS1HD AB] counters unavailable");
     }
     s.thread=GetCurrentThreadId();
     s.ctx=ctx; s.width=tex.Width; s.height=tex.Height;
@@ -82,6 +98,25 @@ inline void observe(ID3D11Device* dev, ID3D11DeviceContext* ctx, const D3D11_TEX
     s.failed=false;
     OOVR_LOGF("[AS1HD VRS] stereo map ready %ux%u",s.cols,s.rows);
 }
+// Mode 3 only. Keep one query in flight. Never stall or flush to obtain results.
+inline void sample(State& s,int phase) {
+    if (!s.stats) return;
+    const auto now=GetTickCount64();
+    if (s.pending) {
+        D3D11_QUERY_DATA_PIPELINE_STATISTICS stats{};
+        HRESULT hr=s.ctx->GetData(s.stats.Get(),&stats,sizeof(stats),D3D11_ASYNC_GETDATA_DONOTFLUSH);
+        if (hr==S_FALSE) return;
+        s.pending=false;
+        if (FAILED(hr)) { s.stats.Reset(); OOVR_LOG("[AS1HD AB] query failed"); return; }
+        OOVR_LOGF("[AS1HD AB] phase=%d PS=%llu primitives=%llu",s.sampled,
+            static_cast<unsigned long long>(stats.PSInvocations),static_cast<unsigned long long>(stats.IAPrimitives));
+    }
+    if (now>=s.nextSample) {
+        s.sampled=phase; s.nextSample=now+500;
+        s.ctx->Begin(s.stats.Get());
+        s.measuring=true;
+    }
+}
 inline void begin(const XrView* eyes) {
     auto& s=state;
     std::lock_guard<std::mutex> lock(s.mutex);
@@ -94,12 +129,17 @@ inline void begin(const XrView* eyes) {
     if (s.failed) return;
     NmsGaze::Sample gaze;
     const bool live=s.mode==2 && NmsGaze::read(gaze) && gaze.stereo;
-    const int active=live ? 2 : (s.mode==1 ? 1 : 0);
+    const auto now=GetTickCount64();
+    if (!s.start) s.start=now;
+    const int active=s.mode==3 ? (((now-s.start)/6000)%2 ? 3 : 0) : live ? 2 : (s.mode==1 ? 1 : 0);
     if (active!=s.last) {
         OOVR_LOGF("[AS1HD VRS] active mode=%d",active);
         s.last=active;
     }
-    if (!active) return;
+    if (!active) {
+        if (s.mode==3) sample(s,0);
+        return;
+    }
     for (unsigned e=0;e<2;++e) {
         auto f=eyes[e].fov;
         float l=std::tan(f.angleLeft),r=std::tan(f.angleRight);
@@ -113,7 +153,7 @@ inline void begin(const XrView* eyes) {
             float dy=1.f-(32.f*y+16.f)/s.height-cy;
             for (UINT x=0;x<s.cols;++x) {
                 float dx=(32.f*x+16.f)/s.width-1.f-cx;
-                pixels[y*s.cols+x]=(dx*dx+dy*dy>0.25f) ? 1 : 0;
+                pixels[y*s.cols+x]=(dx*dx+dy*dy>(active==3 ? 0.04f : 0.25f)) ? 1 : 0;
             }
         }
         s.ctx->UpdateSubresource(s.map.Get(),e,nullptr,pixels,s.cols,0);
@@ -121,7 +161,7 @@ inline void begin(const XrView* eyes) {
     NV_D3D11_VIEWPORT_SHADING_RATE_DESC vp{};
     vp.enableVariablePixelShadingRate=true;
     for (auto& rate:vp.shadingRateTable) rate=NV_PIXEL_X1_PER_RASTER_PIXEL;
-    vp.shadingRateTable[1]=NV_PIXEL_X1_PER_2X2_RASTER_PIXELS;
+    vp.shadingRateTable[1]=active==3 ? NV_PIXEL_X1_PER_4X4_RASTER_PIXELS : NV_PIXEL_X1_PER_2X2_RASTER_PIXELS;
     NV_D3D11_VIEWPORTS_SHADING_RATE_DESC desc{};
     desc.version=NV_D3D11_VIEWPORTS_SHADING_RATE_DESC_VER;
     desc.numViewports=1; desc.pViewports=&vp;
@@ -133,6 +173,9 @@ inline void begin(const XrView* eyes) {
     if (status!=NVAPI_OK) {
         off(s); s.failed=true;
         OOVR_LOGF("[AS1HD VRS] binding failed %d",int(status));
-    } else { OOVR_LOG_ONCE("[AS1HD VRS] frame binding OK"); }
+    } else {
+        OOVR_LOG_ONCE("[AS1HD VRS] frame binding OK");
+        if (active==3) sample(s,3);
+    }
 }
 }
