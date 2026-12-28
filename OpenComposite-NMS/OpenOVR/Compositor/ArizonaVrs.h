@@ -83,7 +83,7 @@ inline void observe(ID3D11Device* dev, ID3D11DeviceContext* ctx, const D3D11_TEX
     auto& s=state;
     std::lock_guard<std::mutex> lock(s.mutex);
     s.mode=NmsGaze::mode();
-    OOVR_LOG_ONCEF("[AS1HD Test 12] VRS mode=%d (0 off, 1 fixed, 2 gaze, 3 AB, 4 sweep, 5 hold)",s.mode);
+    OOVR_LOG_ONCEF("[AS1HD Test 13] VRS mode=%d (0 off, 1 fixed, 2 gaze, 3 AB, 4 sweep, 5 hold, 6 fixed/gaze)",s.mode);
     if (!s.mode || s.failed || tex.ArraySize!=2 || tex.Width<512 || tex.Height<512) return;
     if (s.ctx.Get()==ctx && s.width==tex.Width && s.height==tex.Height) return;
     s.failed=true;
@@ -153,13 +153,16 @@ inline void begin(const XrView* eyes) {
     off(s);
     if (s.failed) return;
     NmsGaze::Sample gaze;
-    const bool valid=(s.mode==2 || s.mode==4 || s.mode==5) && NmsGaze::read(gaze) && gaze.stereo;
-    const bool live=s.mode==2 && valid;
+    const bool valid=(s.mode==2 || s.mode==4 || s.mode==5 || s.mode==6) && NmsGaze::read(gaze) && gaze.stereo;
     const auto now=GetTickCount64();
     if (!s.start) s.start=now;
+    // Keep radius, rate and gaze validity requirements identical across both phases.
+    const bool compare=s.mode==6;
+    const bool fixedPhase=compare && ((now-s.start)/4000)%2==0;
+    const bool live=valid && (s.mode==2 || (compare && !fixedPhase));
     const bool held=s.mode==5 && s.hold.update(now,valid,gaze);
     const auto& selected=held ? s.hold.captured : gaze;
-    const int active=held ? 5 : s.mode==4 ? 4 : s.mode==3 ? (((now-s.start)/6000)%2 ? 3 : 0) : live ? 2 : (s.mode==1 ? 1 : 0);
+    const int active=compare ? (!valid ? 0 : fixedPhase ? 1 : 2) : held ? 5 : s.mode==4 ? 4 : s.mode==3 ? (((now-s.start)/6000)%2 ? 3 : 0) : live ? 2 : (s.mode==1 ? 1 : 0);
     if (active!=s.last) {
         OOVR_LOGF("[AS1HD VRS] active mode=%d",active);
         s.last=active;
@@ -176,7 +179,7 @@ inline void begin(const XrView* eyes) {
     const bool four=active==3 || coarse;
     // Independent control: known optical-axis offsets while observing real gaze separately.
     const unsigned step=unsigned(((now-s.start)/4000)%5);
-    const bool record=trace && (live || held || active==4) && now>=s.nextTrace;
+    const bool record=trace && (compare || live || held || active==4) && now>=s.nextTrace;
     unsigned tiles[2][2]{};
     if (record) s.nextTrace=now+250;
     for (unsigned e=0;e<2;++e) {
@@ -226,6 +229,17 @@ inline void begin(const XrView* eyes) {
     } else {
         OOVR_LOG_ONCE("[AS1HD VRS] frame binding OK");
         if (record) {
+            if (compare) {
+                int rate[2]={-1,-1};
+                for (unsigned e=0;e<2;++e) {
+                    const float gx=gaze.center[e][0],gy=gaze.center[e][1];
+                    if (!(std::abs(gx)<=1 && std::abs(gy)<=1)) continue;
+                    const UINT x=static_cast<UINT>((gx+1.f)*(s.width-1)/32.f);
+                    const UINT y=static_cast<UINT>((1.f-gy)*(s.height-1)/32.f);
+                    rate[e]=s.data[(e*s.rows+y)*s.cols+x] ? (four ? 4 : 2) : 1;
+                }
+                OOVR_LOGF("[AS1HD compare] phase=%s mapRateAtGaze=%d/%d",live?"gaze":"fixed",rate[0],rate[1]);
+            }
             const auto head=NmsGaze::rotation(eyes[0].pose.orientation)*glm::vec3(0,0,-1);
             const auto ray=valid ? gaze.ray : glm::vec3(0);
             OOVR_LOGF("[AS1HD trace] step=%d head=%.3f,%.3f,%.3f valid=%d gaze=%.3f,%.3f,%.3f",
