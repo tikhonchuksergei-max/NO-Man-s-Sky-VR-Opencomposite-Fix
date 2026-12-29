@@ -4,6 +4,7 @@
 #include <wrl/client.h>
 #include "../NmsGaze.h"
 #include <vector>
+#include <cstring>
 
 namespace ArizonaVrs {
 using Microsoft::WRL::ComPtr;
@@ -83,7 +84,7 @@ inline void observe(ID3D11Device* dev, ID3D11DeviceContext* ctx, const D3D11_TEX
     auto& s=state;
     std::lock_guard<std::mutex> lock(s.mutex);
     s.mode=NmsGaze::mode();
-    OOVR_LOG_ONCEF("[AS1HD Test 15] VRS mode=%d (0 off, 1 fixed, 2 gaze, 3 AB, 4 sweep, 5 hold, 6 fixed/gaze, 7 vertical AB, 8 dual/reference)",s.mode);
+    OOVR_LOG_ONCEF("[AS1HD Test 16] VRS mode=%d (0 off, 1 fixed, 2 gaze, 3 AB, 4 sweep, 5 hold, 6 fixed/gaze, 7 vertical AB, 8 dual/reference, 9 small-target AB)",s.mode);
     if (!s.mode || s.failed || tex.ArraySize!=2 || tex.Width<512 || tex.Height<512) return;
     if (s.ctx.Get()==ctx && s.width==tex.Width && s.height==tex.Height) return;
     s.failed=true;
@@ -153,13 +154,13 @@ inline void begin(const XrView* eyes) {
     off(s);
     if (s.failed) return;
     NmsGaze::Sample gaze;
-    const bool valid=(s.mode==2 || s.mode==4 || s.mode==5 || s.mode==6 || s.mode==7 || s.mode==8) && NmsGaze::read(gaze) && gaze.stereo;
+    const bool valid=(s.mode==2 || s.mode==4 || s.mode==5 || s.mode==6 || s.mode==7 || s.mode==8 || s.mode==9) && NmsGaze::read(gaze) && gaze.stereo;
     const auto now=GetTickCount64();
     if (!s.start) s.start=now;
     // Keep radius, rate and gaze validity requirements identical across both phases.
     const bool compare=s.mode==6;
     const bool fixedPhase=compare && ((now-s.start)/4000)%2==0;
-    const bool live=valid && (s.mode==2 || s.mode==7 || s.mode==8 || (compare && !fixedPhase));
+    const bool live=valid && (s.mode==2 || s.mode==7 || s.mode==8 || s.mode==9 || (compare && !fixedPhase));
     // Compare two render-target coordinate conventions without changing XR poses.
     static const bool dualSetting=NmsGaze::setting(L"DualY",0)==1;
     static const bool flipSetting=NmsGaze::setting(L"FlipY",0)==1;
@@ -168,7 +169,10 @@ inline void begin(const XrView* eyes) {
     const auto& selected=held ? s.hold.captured : gaze;
     // A full-quality reference followed by simultaneous +Y and -Y protection.
     const bool dualPhase=s.mode==8 && ((now-s.start)%10000)>=3000;
-    const int active=s.mode==8 ? (valid && dualPhase ? 8 : 0) : compare ? (!valid ? 0 : fixedPhase ? 1 : 2) : held ? 5 : s.mode==4 ? 4 : s.mode==3 ? (((now-s.start)/6000)%2 ? 3 : 0) : live ? 2 : (s.mode==1 ? 1 : 0);
+    // Protect the full footprint of a half-width, half-height viewport at (0,0).
+    // This is a screen-region experiment: full-size passes also see the extra 1x1 tiles.
+    const bool protect=s.mode==9 && ((now-s.start)%10000)>=3000;
+    const int active=s.mode==9 ? (valid ? (protect ? 9 : 8) : 0) : s.mode==8 ? (valid && dualPhase ? 8 : 0) : compare ? (!valid ? 0 : fixedPhase ? 1 : 2) : held ? 5 : s.mode==4 ? 4 : s.mode==3 ? (((now-s.start)/6000)%2 ? 3 : 0) : live ? 2 : (s.mode==1 ? 1 : 0);
     if (active!=s.last) {
         OOVR_LOGF("[AS1HD VRS] active mode=%d",active);
         s.last=active;
@@ -181,7 +185,7 @@ inline void begin(const XrView* eyes) {
     static const int percent=requested>=5 && requested<=45 ? requested : 25;
     static const bool coarse=NmsGaze::setting(L"OuterRate",2)==4;
     static const bool trace=NmsGaze::setting(L"TraceCenter",0)==1;
-    const bool dual=active==8 || (s.mode==2 && dualSetting);
+    const bool dual=active==9 || active==8 || (s.mode==2 && dualSetting);
     const float radius=active==3 ? 0.2f : percent*0.02f;
     const bool four=active==3 || coarse;
     // Independent control: known optical-axis offsets while observing real gaze separately.
@@ -218,6 +222,12 @@ inline void begin(const XrView* eyes) {
                 pixels[y*s.cols+x]=(dx*dx+dy*dy>radius*radius) ? 1 : 0;
             }
         }
+        if (protect) {
+            const UINT halfCols=(s.width+31u)/32u;
+            const UINT halfRows=(s.height+31u)/32u;
+            for (UINT y=0;y<halfRows;++y)
+                std::memset(pixels+y*s.cols,0,halfCols);
+        }
         s.ctx->UpdateSubresource(s.map.Get(),e,nullptr,pixels,s.cols,0);
     }
     NV_D3D11_VIEWPORT_SHADING_RATE_DESC vp{};
@@ -238,6 +248,8 @@ inline void begin(const XrView* eyes) {
     } else {
         OOVR_LOG_ONCE("[AS1HD VRS] frame binding OK");
         if (record) {
+            if (s.mode==9)
+                OOVR_LOGF("[AS1HD small] protect=%d phaseMs=%u",int(protect),unsigned((now-s.start)%10000));
             if (dual) {
                 OOVR_LOGF("[AS1HD dual] rows L=%u/%u R=%u/%u",tiles[0][1],
                     unsigned((1.f+gaze.center[0][1])*(s.height-1)/32.f),tiles[1][1],
