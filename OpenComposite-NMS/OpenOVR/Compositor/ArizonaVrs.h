@@ -83,7 +83,7 @@ inline void observe(ID3D11Device* dev, ID3D11DeviceContext* ctx, const D3D11_TEX
     auto& s=state;
     std::lock_guard<std::mutex> lock(s.mutex);
     s.mode=NmsGaze::mode();
-    OOVR_LOG_ONCEF("[AS1HD Test 14] VRS mode=%d (0 off, 1 fixed, 2 gaze, 3 AB, 4 sweep, 5 hold, 6 fixed/gaze, 7 vertical AB)",s.mode);
+    OOVR_LOG_ONCEF("[AS1HD Test 15] VRS mode=%d (0 off, 1 fixed, 2 gaze, 3 AB, 4 sweep, 5 hold, 6 fixed/gaze, 7 vertical AB, 8 dual/reference)",s.mode);
     if (!s.mode || s.failed || tex.ArraySize!=2 || tex.Width<512 || tex.Height<512) return;
     if (s.ctx.Get()==ctx && s.width==tex.Width && s.height==tex.Height) return;
     s.failed=true;
@@ -153,19 +153,22 @@ inline void begin(const XrView* eyes) {
     off(s);
     if (s.failed) return;
     NmsGaze::Sample gaze;
-    const bool valid=(s.mode==2 || s.mode==4 || s.mode==5 || s.mode==6 || s.mode==7) && NmsGaze::read(gaze) && gaze.stereo;
+    const bool valid=(s.mode==2 || s.mode==4 || s.mode==5 || s.mode==6 || s.mode==7 || s.mode==8) && NmsGaze::read(gaze) && gaze.stereo;
     const auto now=GetTickCount64();
     if (!s.start) s.start=now;
     // Keep radius, rate and gaze validity requirements identical across both phases.
     const bool compare=s.mode==6;
     const bool fixedPhase=compare && ((now-s.start)/4000)%2==0;
-    const bool live=valid && (s.mode==2 || s.mode==7 || (compare && !fixedPhase));
+    const bool live=valid && (s.mode==2 || s.mode==7 || s.mode==8 || (compare && !fixedPhase));
     // Compare two render-target coordinate conventions without changing XR poses.
+    static const bool dualSetting=NmsGaze::setting(L"DualY",0)==1;
     static const bool flipSetting=NmsGaze::setting(L"FlipY",0)==1;
-    const bool flipY=s.mode==7 ? ((now-s.start)%10000>=3000) : (s.mode==2 && flipSetting);
+    const bool flipY=s.mode==7 ? ((now-s.start)%10000>=3000) : (s.mode==2 && flipSetting && !dualSetting);
     const bool held=s.mode==5 && s.hold.update(now,valid,gaze);
     const auto& selected=held ? s.hold.captured : gaze;
-    const int active=compare ? (!valid ? 0 : fixedPhase ? 1 : 2) : held ? 5 : s.mode==4 ? 4 : s.mode==3 ? (((now-s.start)/6000)%2 ? 3 : 0) : live ? 2 : (s.mode==1 ? 1 : 0);
+    // A full-quality reference followed by simultaneous +Y and -Y protection.
+    const bool dualPhase=s.mode==8 && ((now-s.start)%10000)>=3000;
+    const int active=s.mode==8 ? (valid && dualPhase ? 8 : 0) : compare ? (!valid ? 0 : fixedPhase ? 1 : 2) : held ? 5 : s.mode==4 ? 4 : s.mode==3 ? (((now-s.start)/6000)%2 ? 3 : 0) : live ? 2 : (s.mode==1 ? 1 : 0);
     if (active!=s.last) {
         OOVR_LOGF("[AS1HD VRS] active mode=%d",active);
         s.last=active;
@@ -178,6 +181,7 @@ inline void begin(const XrView* eyes) {
     static const int percent=requested>=5 && requested<=45 ? requested : 25;
     static const bool coarse=NmsGaze::setting(L"OuterRate",2)==4;
     static const bool trace=NmsGaze::setting(L"TraceCenter",0)==1;
+    const bool dual=active==8 || (s.mode==2 && dualSetting);
     const float radius=active==3 ? 0.2f : percent*0.02f;
     const bool four=active==3 || coarse;
     // Independent control: known optical-axis offsets while observing real gaze separately.
@@ -207,7 +211,8 @@ inline void begin(const XrView* eyes) {
         }
         unsigned char* pixels=s.data.data()+e*s.cols*s.rows;
         for (UINT y=0;y<s.rows;++y) {
-            float dy=1.f-(32.f*y+16.f)/s.height-cy;
+            const float row=1.f-(32.f*y+16.f)/s.height;
+            const float dy=dual ? std::abs(row)-std::abs(cy) : row-cy;
             for (UINT x=0;x<s.cols;++x) {
                 float dx=(32.f*x+16.f)/s.width-1.f-cx;
                 pixels[y*s.cols+x]=(dx*dx+dy*dy>radius*radius) ? 1 : 0;
@@ -233,6 +238,11 @@ inline void begin(const XrView* eyes) {
     } else {
         OOVR_LOG_ONCE("[AS1HD VRS] frame binding OK");
         if (record) {
+            if (dual) {
+                OOVR_LOGF("[AS1HD dual] rows L=%u/%u R=%u/%u",tiles[0][1],
+                    unsigned((1.f+gaze.center[0][1])*(s.height-1)/32.f),tiles[1][1],
+                    unsigned((1.f+gaze.center[1][1])*(s.height-1)/32.f));
+            }
             if (s.mode==7 || s.mode==2) {
                 OOVR_LOGF("[AS1HD vertical] flipY=%d phaseMs=%u projectedY=%.3f/%.3f",
                     int(flipY),unsigned((now-s.start)%10000),gaze.center[0][1],gaze.center[1][1]);
