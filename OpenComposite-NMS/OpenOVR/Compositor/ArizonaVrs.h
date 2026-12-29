@@ -83,7 +83,7 @@ inline void observe(ID3D11Device* dev, ID3D11DeviceContext* ctx, const D3D11_TEX
     auto& s=state;
     std::lock_guard<std::mutex> lock(s.mutex);
     s.mode=NmsGaze::mode();
-    OOVR_LOG_ONCEF("[AS1HD Test 13] VRS mode=%d (0 off, 1 fixed, 2 gaze, 3 AB, 4 sweep, 5 hold, 6 fixed/gaze)",s.mode);
+    OOVR_LOG_ONCEF("[AS1HD Test 14] VRS mode=%d (0 off, 1 fixed, 2 gaze, 3 AB, 4 sweep, 5 hold, 6 fixed/gaze, 7 vertical AB)",s.mode);
     if (!s.mode || s.failed || tex.ArraySize!=2 || tex.Width<512 || tex.Height<512) return;
     if (s.ctx.Get()==ctx && s.width==tex.Width && s.height==tex.Height) return;
     s.failed=true;
@@ -153,13 +153,16 @@ inline void begin(const XrView* eyes) {
     off(s);
     if (s.failed) return;
     NmsGaze::Sample gaze;
-    const bool valid=(s.mode==2 || s.mode==4 || s.mode==5 || s.mode==6) && NmsGaze::read(gaze) && gaze.stereo;
+    const bool valid=(s.mode==2 || s.mode==4 || s.mode==5 || s.mode==6 || s.mode==7) && NmsGaze::read(gaze) && gaze.stereo;
     const auto now=GetTickCount64();
     if (!s.start) s.start=now;
     // Keep radius, rate and gaze validity requirements identical across both phases.
     const bool compare=s.mode==6;
     const bool fixedPhase=compare && ((now-s.start)/4000)%2==0;
-    const bool live=valid && (s.mode==2 || (compare && !fixedPhase));
+    const bool live=valid && (s.mode==2 || s.mode==7 || (compare && !fixedPhase));
+    // Compare two render-target coordinate conventions without changing XR poses.
+    static const bool flipSetting=NmsGaze::setting(L"FlipY",0)==1;
+    const bool flipY=s.mode==7 ? ((now-s.start)%10000>=3000) : (s.mode==2 && flipSetting);
     const bool held=s.mode==5 && s.hold.update(now,valid,gaze);
     const auto& selected=held ? s.hold.captured : gaze;
     const int active=compare ? (!valid ? 0 : fixedPhase ? 1 : 2) : held ? 5 : s.mode==4 ? 4 : s.mode==3 ? (((now-s.start)/6000)%2 ? 3 : 0) : live ? 2 : (s.mode==1 ? 1 : 0);
@@ -189,6 +192,7 @@ inline void begin(const XrView* eyes) {
         if (!(l<0 && r>0 && u>0 && d<0)) return;
         float cx= (live || held) ? selected.center[e][0] : -(r+l)/(r-l);
         float cy= (live || held) ? selected.center[e][1] : -(u+d)/(u-d);
+        if (live && flipY) cy=-cy;
         if (active==4) {
             // Same tangent-space direction in both eyes, even with asymmetric FOV.
             const float tx=step==1 ? -0.55f : step==2 ? 0.55f : 0.f;
@@ -229,6 +233,10 @@ inline void begin(const XrView* eyes) {
     } else {
         OOVR_LOG_ONCE("[AS1HD VRS] frame binding OK");
         if (record) {
+            if (s.mode==7 || s.mode==2) {
+                OOVR_LOGF("[AS1HD vertical] flipY=%d phaseMs=%u projectedY=%.3f/%.3f",
+                    int(flipY),unsigned((now-s.start)%10000),gaze.center[0][1],gaze.center[1][1]);
+            }
             if (compare) {
                 int rate[2]={-1,-1};
                 for (unsigned e=0;e<2;++e) {
