@@ -8,7 +8,58 @@
 
 namespace ArizonaVrs {
 using Microsoft::WRL::ComPtr;
+// Measure only the interval from the OpenXR frame callback to first eye submission.
+// Read query results on later frames; never wait for the GPU.
+struct FrameTimer {
+    ComPtr<ID3D11Query> clockQuery,first,last;
+    bool recording=false,waiting=false;
+    int phase=0;
+    ULONGLONG next=0;
+    void init(ID3D11Device* device) {
+        D3D11_QUERY_DESC d{D3D11_QUERY_TIMESTAMP_DISJOINT,0};
+        HRESULT hr=device->CreateQuery(&d,clockQuery.GetAddressOf());
+        d.Query=D3D11_QUERY_TIMESTAMP;
+        if (SUCCEEDED(hr)) hr=device->CreateQuery(&d,first.GetAddressOf());
+        if (SUCCEEDED(hr)) hr=device->CreateQuery(&d,last.GetAddressOf());
+        if (FAILED(hr)) {
+            clockQuery.Reset();
+            OOVR_LOGF("[AS1HD GPU] timestamp setup failed %08x",unsigned(hr));
+        }
+    }
+    void stop(ID3D11DeviceContext* ctx) {
+        if (!recording) return;
+        ctx->End(last.Get());
+        ctx->End(clockQuery.Get());
+        recording=false; waiting=true;
+    }
+    void tick(ID3D11DeviceContext* ctx,ULONGLONG now,int current) {
+        if (!clockQuery || recording) return;
+        if (waiting) {
+            D3D11_QUERY_DATA_TIMESTAMP_DISJOINT d{};
+            UINT64 a=0,b=0;
+            const UINT flags=D3D11_ASYNC_GETDATA_DONOTFLUSH;
+            HRESULT hr=ctx->GetData(clockQuery.Get(),&d,sizeof(d),flags);
+            if (hr==S_OK) hr=ctx->GetData(first.Get(),&a,sizeof(a),flags);
+            if (hr==S_OK) hr=ctx->GetData(last.Get(),&b,sizeof(b),flags);
+            if (hr==S_FALSE) return;
+            waiting=false;
+            if (FAILED(hr)) {
+                clockQuery.Reset();
+                OOVR_LOGF("[AS1HD GPU] timestamp read failed %08x",unsigned(hr));
+                return;
+            }
+            if (!d.Disjoint && d.Frequency && b>a)
+                OOVR_LOGF("[AS1HD GPU] phase=%d interval_ms=%.4f",phase,1000.0*double(b-a)/double(d.Frequency));
+        }
+        if (current<0 || now<next) return;
+        phase=current; next=now+200;
+        ctx->Begin(clockQuery.Get());
+        ctx->End(first.Get());
+        recording=true;
+    }
+};
 struct State {
+    FrameTimer timer;
     std::mutex mutex;
     ComPtr<ID3D11DeviceContext> ctx;
     ComPtr<ID3D11Texture2D> map;
@@ -51,6 +102,7 @@ struct State {
 inline State state;
 
 inline void off(State& s) {
+    s.timer.stop(s.ctx.Get());
     if (s.measuring) {
         s.ctx->End(s.stats.Get());
         s.measuring=false;
@@ -76,7 +128,7 @@ inline void reset() {
     auto& s=state;
     std::lock_guard<std::mutex> lock(s.mutex);
     off(s);
-    s.stats.Reset(); s.pending=false; s.start=0; s.hold={};
+    s.timer=FrameTimer{}; s.stats.Reset(); s.pending=false; s.start=0; s.hold={};
     s.view.Reset(); s.map.Reset(); s.ctx.Reset();
     s.failed=false; s.width=0; s.last=-1;
 }
@@ -84,7 +136,7 @@ inline void observe(ID3D11Device* dev, ID3D11DeviceContext* ctx, const D3D11_TEX
     auto& s=state;
     std::lock_guard<std::mutex> lock(s.mutex);
     s.mode=NmsGaze::mode();
-    OOVR_LOG_ONCEF("[AS1HD Test 16] VRS mode=%d (0 off, 1 fixed, 2 gaze, 3 AB, 4 sweep, 5 hold, 6 fixed/gaze, 7 vertical AB, 8 dual/reference, 9 small-target AB)",s.mode);
+    OOVR_LOG_ONCEF("[AS1HD Test 17] VRS mode=%d (0 off, 1 fixed, 2 gaze, 3 AB, 4 sweep, 5 hold, 6 fixed/gaze, 7 vertical AB, 8 dual/reference, 9 small-target AB, 10 protected GPU AB)",s.mode);
     if (!s.mode || s.failed || tex.ArraySize!=2 || tex.Width<512 || tex.Height<512) return;
     if (s.ctx.Get()==ctx && s.width==tex.Width && s.height==tex.Height) return;
     s.failed=true;
@@ -98,7 +150,8 @@ inline void observe(ID3D11Device* dev, ID3D11DeviceContext* ctx, const D3D11_TEX
     if (result!=NVAPI_OK || !caps.bVariablePixelRateShadingSupported) {
         OOVR_LOGF("[AS1HD VRS] unsupported or caps error %d",int(result)); return;
     }
-    s.stats.Reset(); s.pending=false; s.start=0; s.hold={}; s.nextSample=0;
+    s.timer=FrameTimer{}; s.stats.Reset(); s.pending=false; s.start=0; s.hold={}; s.nextSample=0;
+    if (s.mode==10) s.timer.init(dev);
     if (s.mode==3) {
         D3D11_QUERY_DESC q{D3D11_QUERY_PIPELINE_STATISTICS,0};
         if (FAILED(dev->CreateQuery(&q,s.stats.GetAddressOf())))
@@ -154,13 +207,13 @@ inline void begin(const XrView* eyes) {
     off(s);
     if (s.failed) return;
     NmsGaze::Sample gaze;
-    const bool valid=(s.mode==2 || s.mode==4 || s.mode==5 || s.mode==6 || s.mode==7 || s.mode==8 || s.mode==9) && NmsGaze::read(gaze) && gaze.stereo;
+    const bool valid=(s.mode==2 || s.mode==4 || s.mode==5 || s.mode==6 || s.mode==7 || s.mode==8 || s.mode==9 || s.mode==10) && NmsGaze::read(gaze) && gaze.stereo;
     const auto now=GetTickCount64();
     if (!s.start) s.start=now;
     // Keep radius, rate and gaze validity requirements identical across both phases.
     const bool compare=s.mode==6;
     const bool fixedPhase=compare && ((now-s.start)/4000)%2==0;
-    const bool live=valid && (s.mode==2 || s.mode==7 || s.mode==8 || s.mode==9 || (compare && !fixedPhase));
+    const bool live=valid && (s.mode==2 || s.mode==7 || s.mode==8 || s.mode==9 || s.mode==10 || (compare && !fixedPhase));
     // Compare two render-target coordinate conventions without changing XR poses.
     static const bool dualSetting=NmsGaze::setting(L"DualY",0)==1;
     static const bool flipSetting=NmsGaze::setting(L"FlipY",0)==1;
@@ -171,12 +224,21 @@ inline void begin(const XrView* eyes) {
     const bool dualPhase=s.mode==8 && ((now-s.start)%10000)>=3000;
     // Protect the full footprint of a half-width, half-height viewport at (0,0).
     // This is a screen-region experiment: full-size passes also see the extra 1x1 tiles.
-    const bool protect=s.mode==9 && ((now-s.start)%10000)>=3000;
-    const int active=s.mode==9 ? (valid ? (protect ? 9 : 8) : 0) : s.mode==8 ? (valid && dualPhase ? 8 : 0) : compare ? (!valid ? 0 : fixedPhase ? 1 : 2) : held ? 5 : s.mode==4 ? 4 : s.mode==3 ? (((now-s.start)/6000)%2 ? 3 : 0) : live ? 2 : (s.mode==1 ? 1 : 0);
+    static const bool protectSetting=NmsGaze::setting(L"ProtectSmall",0)==1;
+    const auto phaseMs=(now-s.start)%10000;
+    const bool protect=((s.mode==9 || s.mode==10) && phaseMs>=3000) || (s.mode==2 && protectSetting);
+    const int active=s.mode==10 ? (valid && protect ? 10 : 0) : s.mode==9 ? (valid ? (protect ? 9 : 8) : 0) : s.mode==8 ? (valid && dualPhase ? 8 : 0) : compare ? (!valid ? 0 : fixedPhase ? 1 : 2) : held ? 5 : s.mode==4 ? 4 : s.mode==3 ? (((now-s.start)/6000)%2 ? 3 : 0) : live ? 2 : (s.mode==1 ? 1 : 0);
     if (active!=s.last) {
         OOVR_LOGF("[AS1HD VRS] active mode=%d",active);
         s.last=active;
     }
+    // Omit invalid gaze, transitions and any out-of-bounds sample from timing.
+    bool benchmark=s.mode==10 && valid && phaseMs>=300 && (phaseMs<3000 || phaseMs>=3300);
+    if (benchmark) {
+        for (const auto& center:gaze.center)
+            if (!(std::abs(center[0])<=1 && std::abs(center[1])<=1)) benchmark=false;
+    }
+    if (s.mode==10) s.timer.tick(s.ctx.Get(),now,benchmark ? active : -1);
     if (!active) {
         if (s.mode==3) sample(s,0);
         return;
@@ -185,7 +247,7 @@ inline void begin(const XrView* eyes) {
     static const int percent=requested>=5 && requested<=45 ? requested : 25;
     static const bool coarse=NmsGaze::setting(L"OuterRate",2)==4;
     static const bool trace=NmsGaze::setting(L"TraceCenter",0)==1;
-    const bool dual=active==9 || active==8 || (s.mode==2 && dualSetting);
+    const bool dual=active==10 || active==9 || active==8 || (s.mode==2 && dualSetting);
     const float radius=active==3 ? 0.2f : percent*0.02f;
     const bool four=active==3 || coarse;
     // Independent control: known optical-axis offsets while observing real gaze separately.
@@ -243,7 +305,7 @@ inline void begin(const XrView* eyes) {
         status=NvAPI_D3D11_RSSetViewportsPixelShadingRates(s.ctx.Get(),&desc);
     }
     if (status!=NVAPI_OK) {
-        off(s); s.failed=true;
+        off(s); s.timer.waiting=false; s.failed=true;
         OOVR_LOGF("[AS1HD VRS] binding failed %d",int(status));
     } else {
         OOVR_LOG_ONCE("[AS1HD VRS] frame binding OK");

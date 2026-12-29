@@ -22,7 +22,7 @@ inline int setting(const wchar_t* key,int fallback) {
 inline int mode() {
     static const int selected=[] {
         int value=setting(L"Mode",0);
-        return value>=1 && value<=9 ? value : 0;
+        return value>=1 && value<=10 ? value : 0;
     }();
     return selected;
 }
@@ -63,8 +63,8 @@ inline void probe(XrInstance instance, XrSystemId system)
     XrSystemEyeGazeInteractionPropertiesEXT gaze{XR_TYPE_SYSTEM_EYE_GAZE_INTERACTION_PROPERTIES_EXT};
     XrSystemProperties props{XR_TYPE_SYSTEM_PROPERTIES};
     props.next=&gaze;
-    supported=(mode()==2 || mode()==4 || mode()==5 || mode()==6 || mode()==7 || mode()==8 || mode()==9) && enabled && xrGetSystemProperties(instance,system,&props)==XR_SUCCESS && gaze.supportsEyeGazeInteraction;
-    OOVR_LOGF("[AS1HD Test 16] VRS mode=%d gaze enabled=%d",mode(),int(supported.load()));
+    supported=(mode()==2 || mode()==4 || mode()==5 || mode()==6 || mode()==7 || mode()==8 || mode()==9 || mode()==10) && enabled && xrGetSystemProperties(instance,system,&props)==XR_SUCCESS && gaze.supportsEyeGazeInteraction;
+    OOVR_LOGF("[AS1HD Test 17] VRS mode=%d gaze enabled=%d",mode(),int(supported.load()));
 }
 
 inline bool ok(XrResult result, const char* step)
